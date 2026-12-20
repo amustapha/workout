@@ -103,4 +103,4 @@ export function IntensitySparkline({
   );
 }
 
-const styles = StyleSheet.create({ wrap: { alignSelf: 'flex-start' } });
+const styles = StyleSheet.create({ wrap: { alignSelf: 'center' } });
