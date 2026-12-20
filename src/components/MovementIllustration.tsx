@@ -14,6 +14,8 @@ import {
 } from '../data/illustration-poses';
 import {
   getCycleDurationMs,
+  getKeyframeProgress,
+  getReducedMotionStops,
   interpolatePoseCycle,
   wrapProgress,
   type InterpolatedPoseFrame,
@@ -31,25 +33,6 @@ const PROP = '#6B7280';
 const MISTAKE = '#92400E';
 const ACCENT = '#1765A3';
 const BREATH_RING = '#0D9488';
-
-const REDUCED_MOTION_STOPS = [
-  { label: 'Start', progress: 0 },
-  { label: 'Mid', progress: 0.25 },
-  { label: 'Peak', progress: 0.5 },
-  { label: 'Return', progress: 0.75 },
-] as const;
-
-function initialProgressFor(frame: FrameKey): number {
-  switch (frame) {
-    case 'peak':
-      return 0.5;
-    case 'finish':
-      return 0.75;
-    case 'setup':
-    case 'mistake':
-      return 0;
-  }
-}
 
 function movementCueFor(variant: MovementVariant, isIsometric: boolean, showMistake: boolean): string {
   if (showMistake) return getFrameCaption(variant, 'mistake');
@@ -223,7 +206,8 @@ export function MovementIllustration({
   const variant = useMemo(() => MOVEMENT_VARIANTS.find((v) => v.assetSetId === assetSetId), [assetSetId]);
   const reduced = useReducedMotion(reducedMotion);
 
-  const [progress, setProgress] = useState<number>(() => initialProgressFor(initialFrame));
+  const initialProgress = pose ? getKeyframeProgress(pose, initialFrame) : 0;
+  const [progress, setProgress] = useState<number>(initialProgress);
   const [showMistake, setShowMistake] = useState<boolean>(initialFrame === 'mistake');
   const [playing, setPlaying] = useState<boolean>(() => !reduced && initialFrame !== 'mistake');
   const lastTimeRef = useRef<number | null>(null);
@@ -233,10 +217,10 @@ export function MovementIllustration({
   const shouldAnimate = playing && canAutoPlay && !showMistake;
 
   useEffect(() => {
-    setProgress(initialProgressFor(initialFrame));
+    setProgress(initialProgress);
     setShowMistake(initialFrame === 'mistake');
     lastTimeRef.current = null;
-  }, [assetSetId, initialFrame]);
+  }, [assetSetId, initialFrame, initialProgress]);
 
   useEffect(() => {
     if (reduced) setPlaying(false);
@@ -273,6 +257,7 @@ export function MovementIllustration({
   }
 
   const interpolated = interpolatePoseCycle(pose, progress);
+  const reducedStops = getReducedMotionStops(pose);
   const activePhaseLabel = showMistake ? '✕ Common Mistake' : interpolated.phaseLabel;
   const cueText = movementCueFor(variant, interpolated.isIsometric, showMistake);
   const progressPct = Math.round(progress * 100);
@@ -364,8 +349,8 @@ export function MovementIllustration({
               testID="illustration-prev"
             />
             <View style={styles.stopsRow}>
-              {REDUCED_MOTION_STOPS.map((stop) => {
-                const isActive = !showMistake && Math.abs(progress - stop.progress) < 0.125;
+              {reducedStops.map((stop) => {
+                const isActive = !showMistake && Math.abs(progress - stop.progress) < 0.08;
                 return (
                   <Pressable
                     key={stop.label}
