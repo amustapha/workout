@@ -1,13 +1,14 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import type { SafetyDecision, ScheduledOccurrence, UserProfile } from '../../domain/types';
 import {
   INTENSITY_CURVE_PRESETS,
   previewCurvePresetZones,
   type VisualCurveShape,
 } from '../../engine';
-import { occurrenceZones } from '../home/home-helpers';
-import { IntensitySparkline } from '../IntensitySparkline';
-import { COLORS } from '../onboarding/theme';
+import { useTheme, useThemedStyles, type Theme } from '../../theme';
+import { plainZoneText, zoneWord } from '../effort-helpers';
+import { occurrenceZones, weekdayShort } from '../home/home-helpers';
+import { AppText, Button, Card, EffortHill, Icon, PressableScale } from '../ui';
 
 export interface IntensityCurvePickerProps {
   occurrence: ScheduledOccurrence;
@@ -26,37 +27,26 @@ export function IntensityCurvePicker({
   onSelectCurve,
   onReset,
 }: IntensityCurvePickerProps) {
-  const sessionZones = occurrenceZones(occurrence);
+  const t = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const sessionZones = occurrenceZones(occurrence, 24);
 
   return (
-    <View style={styles.card} testID="customize-curve-picker">
+    <Card testID="customize-curve-picker">
       <View style={styles.headerRow}>
         <View style={styles.headerText}>
-          <Text style={styles.title}>Intensity curve (Energy Shape)</Text>
-          <Text style={styles.subtitle}>
-            Pick how effort flows — peak stays capped at Z{safety.maxZone}
-          </Text>
+          <AppText variant="subheading">How should {weekdayShort(occurrence.localDate)}’s session feel?</AppText>
+          <AppText variant="small" color="textMuted">
+            {`Pick an effort shape — it never goes above ${zoneWord(safety.maxZone).toLowerCase()}`}
+          </AppText>
         </View>
         {canReset ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={onReset}
-            style={styles.resetBtn}
-            testID="customize-reset-btn"
-          >
-            <Text style={styles.resetBtnText}>Reset to plan</Text>
-          </Pressable>
+          <Button label="Reset" icon="undo" variant="secondary" size="sm" onPress={onReset} testID="customize-reset-btn" />
         ) : null}
       </View>
 
-      <View style={styles.previewBox}>
-        <Text style={styles.previewLabel}>Selected session preview ({occurrence.localDate})</Text>
-        <IntensitySparkline
-          zones={sessionZones}
-          width={296}
-          height={64}
-          testID="customize-live-sparkline"
-        />
+      <View style={styles.preview}>
+        <EffortHill zones={sessionZones} height={64} testID="customize-live-sparkline" />
       </View>
 
       <View style={styles.grid}>
@@ -64,112 +54,66 @@ export function IntensityCurvePicker({
           const selected = occurrence.curvePreset === preset.shape;
           const zones = previewCurvePresetZones(preset.shape, profile, safety, 10);
           return (
-            <Pressable
+            <PressableScale
               key={preset.shape}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected }}
               onPress={() => onSelectCurve(preset.shape)}
-              style={[styles.curveCard, selected ? styles.curveCardSelected : null]}
+              haptic="selection"
+              scaleTo={0.96}
+              style={[styles.curveCard, selected ? styles.curveSelected : null]}
               testID={`curve-card-${preset.shape}`}
             >
               <View style={styles.curveTop}>
-                <Text style={[styles.curveTitle, selected ? styles.curveTitleSelected : null]}>
+                <AppText variant="label" style={[styles.flex1, { color: selected ? t.colors.onPrimarySoft : t.colors.text }]}>
                   {preset.title}
-                </Text>
-                {selected ? <Text style={styles.activePill}>Active</Text> : null}
+                </AppText>
+                {selected ? (
+                  <View style={styles.check}>
+                    <Icon name="check" size={13} color={t.colors.onPrimary} strokeWidth={3.2} />
+                  </View>
+                ) : null}
               </View>
-              <IntensitySparkline
-                zones={zones}
-                width={136}
-                height={38}
-                compact
-                testID={`curve-sparkline-${preset.shape}`}
-              />
-              <Text style={styles.curveSubtitle}>{preset.subtitle}</Text>
-              <Text style={styles.curveBestFor}>{preset.bestFor}</Text>
-            </Pressable>
+              <EffortHill zones={zones} height={36} showLabels={false} testID={`curve-sparkline-${preset.shape}`} />
+              <AppText variant="caption" color="textSecondary">
+                {plainZoneText(preset.subtitle)}
+              </AppText>
+              <AppText variant="caption" color="textMuted">
+                {plainZoneText(preset.bestFor)}
+              </AppText>
+            </PressableScale>
           );
         })}
       </View>
-    </View>
+    </Card>
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: COLORS.borderSubtle,
-    backgroundColor: COLORS.surface,
-    gap: 12,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  headerText: { flex: 1, gap: 2 },
-  title: { fontSize: 17, fontWeight: '800', color: COLORS.text },
-  subtitle: { fontSize: 13, color: COLORS.textSecondary },
-  resetBtn: {
-    minHeight: 36,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  resetBtnText: { fontSize: 12, fontWeight: '700', color: COLORS.text },
-  previewBox: {
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: COLORS.surfaceMuted,
-    alignItems: 'center',
-    gap: 6,
-  },
-  previewLabel: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  curveCard: {
-    flexGrow: 1,
-    minWidth: 150,
-    flexBasis: '46%',
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    gap: 6,
-  },
-  curveCardSelected: {
-    borderColor: COLORS.primaryBorder,
-    backgroundColor: COLORS.primarySoft,
-  },
-  curveTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-  },
-  curveTitle: { fontSize: 14, fontWeight: '700', color: COLORS.text, flexShrink: 1 },
-  curveTitleSelected: { color: COLORS.primary },
-  activePill: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.primary,
-    backgroundColor: '#DBEAFE',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  curveSubtitle: { fontSize: 12, color: COLORS.textSecondary },
-  curveBestFor: { fontSize: 11, color: COLORS.textMuted },
-});
+const createStyles = (t: Theme) =>
+  StyleSheet.create({
+    headerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+    headerText: { flex: 1, gap: 2 },
+    preview: { padding: 12, borderRadius: t.radii.lg, backgroundColor: t.colors.surfaceMuted },
+    grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+    curveCard: {
+      flexGrow: 1,
+      flexBasis: 140,
+      padding: 12,
+      gap: 6,
+      borderRadius: t.radii.lg,
+      borderWidth: 2,
+      borderColor: t.colors.border,
+      backgroundColor: t.colors.surface,
+    },
+    curveSelected: { borderColor: t.colors.primary, backgroundColor: t.colors.primarySoft },
+    curveTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    flex1: { flex: 1 },
+    check: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      backgroundColor: t.colors.primary,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+  });

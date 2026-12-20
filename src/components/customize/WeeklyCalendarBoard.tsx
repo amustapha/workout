@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import type { ScheduledOccurrence, TimeWindow, UserProfile } from '../../domain/types';
 import {
   TIME_WINDOW_DEFAULT_TIMES,
@@ -7,17 +7,15 @@ import {
   inferTimeWindow,
   type CalendarGuardrail,
 } from '../../engine';
-import { describeOccurrence } from '../home/home-helpers';
-import { COLORS } from '../onboarding/theme';
+import { useTheme, useThemedStyles, type Theme } from '../../theme';
+import { plainZoneText } from '../effort-helpers';
+import { occurrenceMeta, occurrenceTitle, todayLocalDate, weekdayShort } from '../home/home-helpers';
+import { AppText, Banner, Button, Chip, FadeIn, Pill, PressableScale, SectionHeader } from '../ui';
 
-const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const PICKABLE_WINDOWS: readonly TimeWindow[] = ['morning', 'midday', 'afternoon', 'evening'];
 
-function formatDayHeading(localDate: string): string {
-  const [y = '2026', m = '1', d = '1'] = localDate.split('-');
-  const dt = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
-  const dayName = DAY_NAMES[dt.getUTCDay()] ?? 'Day';
-  return `${dayName} · ${m}/${d}`;
+function dayNumber(localDate: string): string {
+  return String(Number(localDate.split('-')[2] ?? '0'));
 }
 
 export interface WeeklyCalendarBoardProps {
@@ -45,8 +43,11 @@ export function WeeklyCalendarBoard({
   onToggleSkip,
   onApplyGuardrailFix,
 }: WeeklyCalendarBoardProps) {
+  const t = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [movingOccId, setMovingOccId] = useState<string | null>(null);
   const [timingOccId, setTimingOccId] = useState<string | null>(null);
+  const today = todayLocalDate();
 
   const byDate = new Map<string, ScheduledOccurrence[]>();
   for (const occ of occurrences) {
@@ -57,193 +58,183 @@ export function WeeklyCalendarBoard({
 
   return (
     <View style={styles.section} testID="customize-calendar-board">
-      <View style={styles.header}>
-        <Text style={styles.title}>Weekly schedule</Text>
-        <Text style={styles.subtitle}>Tap a session to edit its curve &amp; exercises, or move days below</Text>
-      </View>
+      <SectionHeader title="This week" subtitle="Tap a session to tune its effort and moves below" />
 
       {weekDates.map((date, dayIdx) => {
         const dayOccs = byDate.get(date) ?? [];
-        const dayLabel = formatDayHeading(date);
+        const isToday = date === today;
+        const dateBadge = (
+          <View style={[styles.dateBadge, isToday ? styles.dateBadgeToday : null]}>
+            <AppText variant="caption" style={{ color: isToday ? t.colors.onAccent : t.colors.textMuted }}>
+              {weekdayShort(date)}
+            </AppText>
+            <AppText variant="heading" style={{ color: isToday ? t.colors.onAccent : t.colors.text }}>
+              {dayNumber(date)}
+            </AppText>
+          </View>
+        );
 
         if (dayOccs.length === 0) {
           return (
-            <View key={date} style={styles.restRow} testID={`calendar-day-${dayIdx}`}>
-              <Text style={styles.dayLabel}>{dayLabel}</Text>
-              <Text style={styles.restText}>Rest day · Recovery preserved</Text>
+            <View key={date} style={styles.dayRow} testID={`calendar-day-${dayIdx}`}>
+              {dateBadge}
+              <View style={styles.restBox}>
+                <AppText variant="label" color="textMuted">
+                  Rest day
+                </AppText>
+                <AppText variant="caption" color="textMuted">
+                  Recovery keeps you going
+                </AppText>
+              </View>
             </View>
           );
         }
 
         return (
-          <View key={date} style={styles.dayGroup} testID={`calendar-day-${dayIdx}`}>
-            <Text style={styles.dayLabel}>{dayLabel}</Text>
-            {dayOccs.map((occ) => {
-              const isSelected = occ.id === selectedOccurrenceId;
-              const isSkipped = occ.state === 'skipped';
-              const window = inferTimeWindow(occ.localTime, occ.slotGroupId);
-              const occGuardrails = guardrails.filter((g) => g.occurrenceId === occ.id);
-              const isMoving = movingOccId === occ.id;
-              const isTiming = timingOccId === occ.id;
+          <View key={date} style={styles.dayRow} testID={`calendar-day-${dayIdx}`}>
+            {dateBadge}
+            <View style={styles.dayOccs}>
+              {dayOccs.map((occ) => {
+                const isSelected = occ.id === selectedOccurrenceId;
+                const isSkipped = occ.state === 'skipped';
+                const window = inferTimeWindow(occ.localTime, occ.slotGroupId);
+                const occGuardrails = guardrails.filter((g) => g.occurrenceId === occ.id);
+                const isMoving = movingOccId === occ.id;
+                const isTiming = timingOccId === occ.id;
 
-              return (
-                <View
-                  key={occ.id}
-                  style={[
-                    styles.occCard,
-                    isSelected ? styles.occCardSelected : null,
-                    isSkipped ? styles.occCardSkipped : null,
-                  ]}
-                  testID={`calendar-occ-${occ.id}`}
-                >
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => onSelectOccurrence(occ.id)}
-                    style={styles.occMain}
-                    testID={`calendar-select-${occ.id}`}
+                return (
+                  <View
+                    key={occ.id}
+                    style={[styles.occCard, isSelected ? styles.occSelected : null, isSkipped ? styles.occSkipped : null]}
+                    testID={`calendar-occ-${occ.id}`}
                   >
-                    <View style={styles.occTitleRow}>
-                      <Text style={[styles.occTitle, isSkipped ? styles.textStrike : null]}>
-                        {describeOccurrence(occ, profile)}
-                      </Text>
-                      <View style={styles.windowBadge}>
-                        <Text style={styles.windowBadgeText}>
-                          {TIME_WINDOW_LABELS[window]}
-                          {occ.localTime ? ` · ${occ.localTime}` : ''}
-                        </Text>
+                    <PressableScale
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
+                      onPress={() => onSelectOccurrence(occ.id)}
+                      haptic="selection"
+                      scaleTo={0.98}
+                      style={styles.occMain}
+                      testID={`calendar-select-${occ.id}`}
+                    >
+                      <View style={styles.occTitleRow}>
+                        <AppText variant="subheading" style={[styles.flex1, isSkipped ? styles.strike : null]}>
+                          {occurrenceTitle(occ)}
+                        </AppText>
+                        <Pill
+                          icon="clock"
+                          tone={isSelected ? 'primary' : 'muted'}
+                          label={`${TIME_WINDOW_LABELS[window]}${occ.localTime ? ` · ${occ.localTime}` : ''}`}
+                        />
                       </View>
+                      <AppText variant="small" color="textMuted">
+                        {isSkipped ? 'Skipped · rest day kept' : occurrenceMeta(occ, profile)}
+                      </AppText>
+                    </PressableScale>
+
+                    <View style={styles.actionRow}>
+                      <Chip
+                        size="sm"
+                        icon="calendar"
+                        label="Move"
+                        selected={isMoving}
+                        onPress={() => {
+                          setTimingOccId(null);
+                          setMovingOccId(isMoving ? null : occ.id);
+                        }}
+                        testID={`calendar-move-btn-${occ.id}`}
+                      />
+                      <Chip
+                        size="sm"
+                        icon="clock"
+                        label="Time"
+                        selected={isTiming}
+                        onPress={() => {
+                          setMovingOccId(null);
+                          setTimingOccId(isTiming ? null : occ.id);
+                        }}
+                        testID={`calendar-time-btn-${occ.id}`}
+                      />
+                      <Chip
+                        size="sm"
+                        icon={isSkipped ? 'undo' : 'moon'}
+                        label={isSkipped ? 'Restore' : 'Skip'}
+                        onPress={() => onToggleSkip(occ.id)}
+                        testID={`calendar-skip-btn-${occ.id}`}
+                      />
                     </View>
-                    {isSkipped ? (
-                      <Text style={styles.skippedTag}>Skipped · Rest day preserved</Text>
-                    ) : null}
-                  </Pressable>
 
-                  <View style={styles.actionRow}>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => {
-                        setTimingOccId(null);
-                        setMovingOccId(isMoving ? null : occ.id);
-                      }}
-                      style={[styles.actionBtn, isMoving ? styles.actionBtnActive : null]}
-                      testID={`calendar-move-btn-${occ.id}`}
-                    >
-                      <Text style={[styles.actionBtnText, isMoving ? styles.actionBtnTextActive : null]}>
-                        Move Day
-                      </Text>
-                    </Pressable>
-
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => {
-                        setMovingOccId(null);
-                        setTimingOccId(isTiming ? null : occ.id);
-                      }}
-                      style={[styles.actionBtn, isTiming ? styles.actionBtnActive : null]}
-                      testID={`calendar-time-btn-${occ.id}`}
-                    >
-                      <Text style={[styles.actionBtnText, isTiming ? styles.actionBtnTextActive : null]}>
-                        Change Time
-                      </Text>
-                    </Pressable>
-
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => onToggleSkip(occ.id)}
-                      style={styles.actionBtn}
-                      testID={`calendar-skip-btn-${occ.id}`}
-                    >
-                      <Text style={styles.actionBtnText}>{isSkipped ? 'Restore' : 'Skip'}</Text>
-                    </Pressable>
-                  </View>
-
-                  {isMoving ? (
-                    <View style={styles.pickerRow} testID={`calendar-move-picker-${occ.id}`}>
-                      <Text style={styles.pickerPrompt}>Move to:</Text>
-                      <View style={styles.chipWrap}>
-                        {weekDates.map((targetDate, targetIdx) => {
-                          const isCurrent = targetDate === occ.localDate;
-                          return (
-                            <Pressable
+                    {isMoving ? (
+                      <FadeIn offset={-6} style={styles.picker} testID={`calendar-move-picker-${occ.id}`}>
+                        <AppText variant="caption" color="textMuted">
+                          Move to…
+                        </AppText>
+                        <View style={styles.chipWrap}>
+                          {weekDates.map((targetDate, targetIdx) => (
+                            <Chip
                               key={targetDate}
-                              accessibilityRole="button"
-                              disabled={isCurrent}
+                              size="sm"
+                              label={weekdayShort(targetDate)}
+                              selected={targetDate === occ.localDate}
+                              disabled={targetDate === occ.localDate}
                               onPress={() => {
                                 onMoveDay(occ.id, targetDate);
                                 setMovingOccId(null);
                               }}
-                              style={[styles.miniChip, isCurrent ? styles.miniChipCurrent : null]}
                               testID={`calendar-move-target-${dayIdx}-${targetIdx}`}
-                            >
-                              <Text
-                                style={[
-                                  styles.miniChipText,
-                                  isCurrent ? styles.miniChipTextCurrent : null,
-                                ]}
-                              >
-                                {formatDayHeading(targetDate).split(' · ')[0]}
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    </View>
-                  ) : null}
+                            />
+                          ))}
+                        </View>
+                      </FadeIn>
+                    ) : null}
 
-                  {isTiming ? (
-                    <View style={styles.pickerRow} testID={`calendar-time-picker-${occ.id}`}>
-                      <Text style={styles.pickerPrompt}>Time window:</Text>
-                      <View style={styles.chipWrap}>
-                        {PICKABLE_WINDOWS.map((w) => {
-                          const active = window === w;
-                          return (
-                            <Pressable
+                    {isTiming ? (
+                      <FadeIn offset={-6} style={styles.picker} testID={`calendar-time-picker-${occ.id}`}>
+                        <AppText variant="caption" color="textMuted">
+                          Time of day
+                        </AppText>
+                        <View style={styles.chipWrap}>
+                          {PICKABLE_WINDOWS.map((w) => (
+                            <Chip
                               key={w}
-                              accessibilityRole="button"
+                              size="sm"
+                              label={`${TIME_WINDOW_LABELS[w]} · ${TIME_WINDOW_DEFAULT_TIMES[w]}`}
+                              selected={window === w}
                               onPress={() => {
                                 onChangeTimeWindow(occ.id, w);
                                 setTimingOccId(null);
                               }}
-                              style={[styles.miniChip, active ? styles.miniChipCurrent : null]}
                               testID={`calendar-time-opt-${occ.id}-${w}`}
-                            >
-                              <Text
-                                style={[
-                                  styles.miniChipText,
-                                  active ? styles.miniChipTextCurrent : null,
-                                ]}
-                              >
-                                {TIME_WINDOW_LABELS[w]} ({TIME_WINDOW_DEFAULT_TIMES[w]})
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    </View>
-                  ) : null}
+                            />
+                          ))}
+                        </View>
+                      </FadeIn>
+                    ) : null}
 
-                  {occGuardrails.map((gr) => (
-                    <View
-                      key={gr.id}
-                      style={styles.guardrailBox}
-                      testID={`calendar-guardrail-${gr.kind}`}
-                    >
-                      <Text style={styles.guardrailText}>{gr.message}</Text>
-                      {gr.fixAction ? (
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={() => onApplyGuardrailFix(gr)}
-                          style={styles.fixBtn}
-                          testID={`calendar-guardrail-fix-${gr.kind}`}
-                        >
-                          <Text style={styles.fixBtnText}>{gr.fixAction.label}</Text>
-                        </Pressable>
-                      ) : null}
-                    </View>
-                  ))}
-                </View>
-              );
-            })}
+                    {occGuardrails.map((gr) => (
+                      <Banner
+                        key={gr.id}
+                        tone={gr.severity === 'warning' ? 'warning' : 'info'}
+                        lines={[plainZoneText(gr.message)]}
+                        testID={`calendar-guardrail-${gr.kind}`}
+                      >
+                        {gr.fixAction ? (
+                          <Button
+                            label={plainZoneText(gr.fixAction.label)}
+                            icon="sparkle"
+                            size="sm"
+                            variant="secondary"
+                            onPress={() => onApplyGuardrailFix(gr)}
+                            testID={`calendar-guardrail-fix-${gr.kind}`}
+                            style={styles.fixBtn}
+                          />
+                        ) : null}
+                      </Banner>
+                    ))}
+                  </View>
+                );
+              })}
+            </View>
           </View>
         );
       })}
@@ -251,120 +242,46 @@ export function WeeklyCalendarBoard({
   );
 }
 
-const styles = StyleSheet.create({
-  section: { gap: 10 },
-  header: { gap: 2 },
-  title: { fontSize: 17, fontWeight: '800', color: COLORS.text },
-  subtitle: { fontSize: 13, color: COLORS.textSecondary },
-  dayGroup: { gap: 6 },
-  dayLabel: { fontSize: 13, fontWeight: '700', color: COLORS.textSecondary },
-  restRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surfaceMuted,
-  },
-  restText: { fontSize: 13, color: COLORS.textMuted },
-  occCard: {
-    padding: 14,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: COLORS.borderSubtle,
-    backgroundColor: COLORS.surface,
-    gap: 10,
-  },
-  occCardSelected: {
-    borderColor: COLORS.primaryBorder,
-    backgroundColor: COLORS.primarySoft,
-  },
-  occCardSkipped: {
-    opacity: 0.72,
-    backgroundColor: COLORS.surfaceMuted,
-  },
-  occMain: { gap: 4 },
-  occTitleRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  occTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text, flexShrink: 1 },
-  textStrike: { textDecorationLine: 'line-through', color: COLORS.textMuted },
-  windowBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: COLORS.surfaceMuted,
-    borderWidth: 1,
-    borderColor: COLORS.borderSubtle,
-  },
-  windowBadgeText: { fontSize: 12, fontWeight: '600', color: COLORS.textSecondary },
-  skippedTag: { fontSize: 12, fontWeight: '600', color: COLORS.textMuted },
-  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  actionBtn: {
-    minHeight: 36,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  actionBtnActive: {
-    borderColor: COLORS.primaryBorder,
-    backgroundColor: COLORS.primary,
-  },
-  actionBtnText: { fontSize: 12, fontWeight: '700', color: COLORS.text },
-  actionBtnTextActive: { color: '#FFFFFF' },
-  pickerRow: {
-    padding: 10,
-    borderRadius: 10,
-    backgroundColor: COLORS.surfaceMuted,
-    gap: 8,
-  },
-  pickerPrompt: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  miniChip: {
-    minHeight: 34,
-    paddingHorizontal: 10,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  miniChipCurrent: {
-    borderColor: COLORS.primaryBorder,
-    backgroundColor: COLORS.primarySoft,
-  },
-  miniChipText: { fontSize: 12, fontWeight: '600', color: COLORS.text },
-  miniChipTextCurrent: { color: COLORS.primary },
-  guardrailBox: {
-    padding: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.warningBorder,
-    backgroundColor: COLORS.warningBg,
-    gap: 8,
-  },
-  guardrailText: { fontSize: 12, lineHeight: 18, color: COLORS.warningText },
-  fixBtn: {
-    alignSelf: 'flex-start',
-    minHeight: 34,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: COLORS.warningBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  fixBtnText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
-});
+const createStyles = (t: Theme) =>
+  StyleSheet.create({
+    section: { gap: 10 },
+    dayRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+    dateBadge: {
+      width: 52,
+      paddingVertical: 8,
+      borderRadius: t.radii.md,
+      backgroundColor: t.colors.surfaceMuted,
+      alignItems: 'center',
+    },
+    dateBadgeToday: { backgroundColor: t.colors.accent },
+    restBox: {
+      flex: 1,
+      minHeight: 58,
+      justifyContent: 'center',
+      paddingHorizontal: 14,
+      borderRadius: t.radii.lg,
+      borderWidth: 1.5,
+      borderStyle: 'dashed',
+      borderColor: t.colors.border,
+    },
+    dayOccs: { flex: 1, gap: 8 },
+    occCard: {
+      padding: 12,
+      gap: 10,
+      borderRadius: t.radii.lg,
+      backgroundColor: t.colors.surface,
+      borderWidth: 2,
+      borderColor: t.colors.surface,
+      boxShadow: `0px 4px 14px ${t.colors.shadow}`,
+    },
+    occSelected: { borderColor: t.colors.primary },
+    occSkipped: { opacity: 0.75 },
+    occMain: { gap: 2 },
+    occTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    flex1: { flex: 1 },
+    strike: { textDecorationLine: 'line-through' },
+    actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    picker: { gap: 6 },
+    chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    fixBtn: { alignSelf: 'flex-start', marginTop: 4 },
+  });

@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import type { SafetyDecision, UserProfile } from '../../domain/types';
 import {
   cancelSnackReminders,
@@ -9,7 +9,8 @@ import {
   scheduleSnackReminders,
   type QuietHours,
 } from '../../platform/notifications';
-import { COLORS } from '../onboarding/theme';
+import { useTheme, useThemedStyles, type Theme } from '../../theme';
+import { AppText, Banner, Button, Card, Chip, Icon, Pill, Toggle, ToggleRow } from '../ui';
 
 const CORE_ANCHORS = ['08:00', '11:00', '14:00', '17:00'] as const;
 const EVENING_MOBILITY_ANCHOR = '20:00';
@@ -42,6 +43,8 @@ export interface SnackNotificationsPanelProps {
 }
 
 export function SnackNotificationsPanel({ profile, safety }: SnackNotificationsPanelProps) {
+  const t = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [enabled, setEnabled] = useState(false);
   const [selectedAnchors, setSelectedAnchors] = useState<string[]>([...CORE_ANCHORS]);
   const [includeEveningMobility, setIncludeEveningMobility] = useState(false);
@@ -192,15 +195,18 @@ export function SnackNotificationsPanel({ profile, safety }: SnackNotificationsP
   };
 
   return (
-    <View style={styles.card} testID="customize-notifications-panel">
+    <Card testID="customize-notifications-panel">
       <View style={styles.headerRow}>
-        <View style={styles.headerText}>
-          <Text style={styles.title}>Exercise-snack reminders</Text>
-          <Text style={styles.subtitle}>
-            Local on-device nudges respecting quiet hours &amp; bedtime ({bedtime})
-          </Text>
+        <View style={[styles.bell, { backgroundColor: t.colors.accentSoft }]}>
+          <Icon name="bell" size={22} color={t.colors.onAccentSoft} />
         </View>
-        <Switch
+        <View style={styles.headerText}>
+          <AppText variant="subheading">Exercise-snack reminders</AppText>
+          <AppText variant="small" color="textMuted">
+            Gentle nudges on this device · quiet hours &amp; bedtime ({bedtime}) respected
+          </AppText>
+        </View>
+        <Toggle
           accessibilityLabel="Toggle exercise-snack reminders"
           value={enabled}
           onValueChange={handleToggleEnabled}
@@ -209,165 +215,74 @@ export function SnackNotificationsPanel({ profile, safety }: SnackNotificationsP
       </View>
 
       <View style={styles.group}>
-        <Text style={styles.groupLabel}>Daily snack anchors (default 4×/day)</Text>
+        <AppText variant="caption" color="textMuted">
+          Daily snack times (default 4×/day)
+        </AppText>
         <View style={styles.chipRow}>
-          {CORE_ANCHORS.map((time) => {
-            const active = selectedAnchors.includes(time);
-            return (
-              <Pressable
-                key={time}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => toggleCoreAnchor(time)}
-                style={[styles.chip, active ? styles.chipSelected : null]}
-                testID={`snack-anchor-${time}`}
-              >
-                <Text style={[styles.chipText, active ? styles.chipTextSelected : null]}>{time}</Text>
-              </Pressable>
-            );
-          })}
+          {CORE_ANCHORS.map((time) => (
+            <Chip
+              key={time}
+              label={time}
+              icon="clock"
+              showCheck
+              role="checkbox"
+              selected={selectedAnchors.includes(time)}
+              onPress={() => toggleCoreAnchor(time)}
+              testID={`snack-anchor-${time}`}
+            />
+          ))}
         </View>
       </View>
 
-      <View style={styles.eveningRow}>
-        <View style={styles.headerText}>
-          <Text style={styles.eveningTitle}>Optional 20:00 gentle mobility snack</Text>
-          <Text style={styles.eveningSub}>Z1 wind-down only — never schedules vigorous effort</Text>
-        </View>
-        <Switch
-          accessibilityLabel="Toggle 20:00 gentle mobility snack"
-          value={includeEveningMobility}
-          onValueChange={handleToggleEveningMobility}
-          testID="snack-evening-mobility-toggle"
-        />
-      </View>
+      <ToggleRow
+        title="Optional 20:00 gentle mobility snack"
+        subtitle="Easy wind-down only — never schedules hard effort"
+        accessibilityLabel="Toggle 20:00 gentle mobility snack"
+        value={includeEveningMobility}
+        onValueChange={handleToggleEveningMobility}
+        testID="snack-evening-mobility-toggle"
+      />
 
       <View style={styles.quietRow}>
         <View style={styles.headerText}>
-          <Text style={styles.groupLabel}>Quiet hours &amp; bedtime suppression</Text>
-          <Text style={styles.eveningSub}>
+          <AppText variant="label">Quiet hours &amp; bedtime</AppText>
+          <AppText variant="small" color="textMuted">
             Quiet: {quietPreset.label} · Sleep buffer: {Math.round(safety.lateVigorousBufferMin / 60)}h before {bedtime}
-          </Text>
+          </AppText>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          onPress={cycleQuietHours}
-          style={styles.quietBtn}
-          testID="notifications-quiet-btn"
-        >
-          <Text style={styles.quietBtnText}>Change</Text>
-        </Pressable>
+        <Button label="Change" icon="moon" variant="secondary" size="sm" onPress={cycleQuietHours} testID="notifications-quiet-btn" />
       </View>
 
-      <View style={styles.summaryRow}>
+      <View style={styles.chipRow}>
         {anchorStates.map((item) => (
-          <View
+          <Pill
             key={item.time}
-            style={[styles.statusPill, item.suppressed ? styles.statusPillMuted : null]}
-          >
-            <Text style={[styles.statusPillText, item.suppressed ? styles.statusPillTextMuted : null]}>
-              {item.time} · {item.reason}
-            </Text>
-          </View>
+            label={`${item.time} · ${item.reason}`}
+            tone={item.suppressed ? 'muted' : 'success'}
+            icon={item.suppressed ? 'moon' : 'check'}
+          />
         ))}
       </View>
 
       {Platform.OS === 'web' ? (
-        <Text style={styles.webNote} testID="notifications-web-note">
+        <AppText variant="caption" color="textMuted" testID="notifications-web-note">
           Web fallback: reminders run as best-effort browser notifications while this tab stays open. Native iOS &amp; Android schedule persistent local notifications.
-        </Text>
+        </AppText>
       ) : null}
 
       {statusMessage ? (
-        <Text style={styles.statusMessage} testID="notifications-status-message">
-          {statusMessage}
-        </Text>
+        <Banner tone="info" lines={[statusMessage]} live testID="notifications-status-message" />
       ) : null}
-    </View>
+    </Card>
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: COLORS.borderSubtle,
-    backgroundColor: COLORS.surface,
-    gap: 12,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  headerText: { flex: 1, gap: 2 },
-  title: { fontSize: 17, fontWeight: '800', color: COLORS.text },
-  subtitle: { fontSize: 13, color: COLORS.textSecondary },
-  group: { gap: 8 },
-  groupLabel: { fontSize: 13, fontWeight: '700', color: COLORS.text },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    minHeight: 38,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chipSelected: {
-    borderColor: COLORS.primaryBorder,
-    backgroundColor: COLORS.primarySoft,
-  },
-  chipText: { fontSize: 13, fontWeight: '700', color: COLORS.text },
-  chipTextSelected: { color: COLORS.primary },
-  eveningRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingTop: 4,
-  },
-  eveningTitle: { fontSize: 14, fontWeight: '700', color: COLORS.text },
-  eveningSub: { fontSize: 12, color: COLORS.textSecondary },
-  quietRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    padding: 10,
-    borderRadius: 10,
-    backgroundColor: COLORS.surfaceMuted,
-  },
-  quietBtn: {
-    minHeight: 34,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  quietBtnText: { fontSize: 12, fontWeight: '700', color: COLORS.text },
-  summaryRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  statusPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: COLORS.successBg,
-    borderWidth: 1,
-    borderColor: COLORS.successBorder,
-  },
-  statusPillMuted: {
-    backgroundColor: COLORS.surfaceMuted,
-    borderColor: COLORS.border,
-  },
-  statusPillText: { fontSize: 11, fontWeight: '700', color: COLORS.successText },
-  statusPillTextMuted: { color: COLORS.textMuted },
-  webNote: { fontSize: 12, lineHeight: 17, color: COLORS.textMuted },
-  statusMessage: { fontSize: 12, fontWeight: '600', color: COLORS.primary },
-});
+const createStyles = (_t: Theme) =>
+  StyleSheet.create({
+    headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    bell: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+    headerText: { flex: 1, gap: 2 },
+    group: { gap: 8 },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    quietRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  });
