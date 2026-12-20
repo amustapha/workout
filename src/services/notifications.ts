@@ -54,7 +54,8 @@ export interface AlarmDriver {
   ensurePermission: () => Promise<boolean>;
   setupChannelAndCategory: (channel: AlarmChannelSpec, actions: readonly AlarmActionSpec[]) => Promise<void>;
   schedule: (request: AlarmScheduleRequest) => Promise<void>;
-  cancel: (identifiers: readonly string[]) => Promise<void>;
+  /** Cancels every scheduled alarm/nag and dismisses delivered ones (survives app restarts). */
+  cancelAll: () => Promise<void>;
 }
 
 export function buildAlarmChannel(): AlarmChannelSpec {
@@ -75,7 +76,6 @@ export const ALARM_ACTIONS: readonly AlarmActionSpec[] = [
 ];
 
 let sequence = 0;
-const pendingIds = new Set<string>();
 
 function nextId(prefix: string): string {
   sequence += 1;
@@ -135,6 +135,7 @@ function createNativeDriver(): AlarmDriver {
         content: {
           title: request.content.title,
           body: request.content.body,
+          sound: 'default',
           sticky: request.content.sticky,
           autoDismiss: request.content.autoDismiss,
           priority: Notifications.AndroidNotificationPriority.MAX,
@@ -149,10 +150,18 @@ function createNativeDriver(): AlarmDriver {
         },
       });
     },
-    cancel: async (identifiers) => {
+    cancelAll: async () => {
       const Notifications = await import('expo-notifications');
-      await Promise.all(identifiers.map((id) => Notifications.cancelScheduledNotificationAsync(id)));
-      await Promise.all(identifiers.map((id) => Notifications.dismissNotificationAsync(id)));
+      const [scheduled, presented] = await Promise.all([
+        Notifications.getAllScheduledNotificationsAsync(),
+        Notifications.getPresentedNotificationsAsync(),
+      ]);
+      const scheduledIds = scheduled.filter((n) => isAlarmData(n.content.data)).map((n) => n.identifier);
+      const presentedIds = presented.filter((n) => isAlarmData(n.request.content.data)).map((n) => n.request.identifier);
+      await Promise.allSettled([
+        ...scheduledIds.map((id) => Notifications.cancelScheduledNotificationAsync(id)),
+        ...presentedIds.map((id) => Notifications.dismissNotificationAsync(id)),
+      ]);
     },
   };
 }
@@ -163,7 +172,7 @@ function createWebDriver(): AlarmDriver {
     ensurePermission: async () => false,
     setupChannelAndCategory: async () => undefined,
     schedule: async () => undefined,
-    cancel: async () => undefined,
+    cancelAll: async () => undefined,
   };
 }
 
@@ -181,9 +190,7 @@ async function scheduleWithNag(
     const mainId = nextId('alarm');
     const nagId = nextId('alarm-nag');
     await driver.schedule(buildAlarmRequest(mainId, delaySec, false));
-    pendingIds.add(mainId);
     await driver.schedule(buildAlarmRequest(nagId, delaySec + NAG_DELAY_SEC, true));
-    pendingIds.add(nagId);
     return true;
   } catch {
     return false;
@@ -209,11 +216,8 @@ export async function snoozeAlarmReminder(
 
 /** Cancels scheduled alarms/nags and dismisses any delivered ones. Called when a session starts. */
 export async function cancelPendingAlarms(driver: AlarmDriver = createAlarmDriver()): Promise<void> {
-  const ids = [...pendingIds];
-  pendingIds.clear();
-  if (ids.length === 0) return;
   try {
-    await driver.cancel(ids);
+    await driver.cancelAll();
   } catch {
     // Runtime unavailable; nothing to cancel.
   }

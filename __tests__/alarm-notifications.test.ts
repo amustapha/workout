@@ -18,7 +18,7 @@ import {
 
 function spyDriver(granted = true) {
   const scheduled: AlarmScheduleRequest[] = [];
-  const cancelled: string[][] = [];
+  let cancelCount = 0;
   const setups: number[] = [];
   const driver: AlarmDriver = {
     ensurePermission: async () => granted,
@@ -28,11 +28,11 @@ function spyDriver(granted = true) {
     schedule: async (r) => {
       scheduled.push(r);
     },
-    cancel: async (ids) => {
-      cancelled.push([...ids]);
+    cancelAll: async () => {
+      cancelCount += 1;
     },
   };
-  return { driver, scheduled, cancelled, setups };
+  return { driver, scheduled, cancelCount: () => cancelCount, setups };
 }
 
 describe('alarm channel', () => {
@@ -76,24 +76,20 @@ describe('alarm scheduling', () => {
   });
 
   it('snooze cancels pending then re-arms 5 minutes out', async () => {
-    const { driver, scheduled, cancelled } = spyDriver();
+    const { driver, scheduled, cancelCount } = spyDriver();
     await scheduleAlarmReminder(5, driver);
     await snoozeAlarmReminder(5, driver);
-    expect(cancelled).toHaveLength(1);
-    expect(cancelled[0]).toHaveLength(2);
+    expect(cancelCount()).toBe(1);
     const last = scheduled.slice(-2) as [AlarmScheduleRequest, AlarmScheduleRequest];
     expect(last[0].delaySec).toBe(300);
     expect(last[1].delaySec).toBe(300 + NAG_DELAY_SEC);
     await cancelPendingAlarms(driver);
   });
 
-  it('cancelPendingAlarms clears everything once and is idempotent', async () => {
-    const { driver, cancelled } = spyDriver();
-    await scheduleAlarmReminder(10, driver);
+  it('cancelPendingAlarms always asks the runtime to clear alarms (cold-start safe)', async () => {
+    const { driver, cancelCount } = spyDriver();
     await cancelPendingAlarms(driver);
-    await cancelPendingAlarms(driver);
-    expect(cancelled).toHaveLength(1);
-    expect(cancelled[0]).toHaveLength(2);
+    expect(cancelCount()).toBe(1);
   });
 });
 
