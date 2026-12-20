@@ -3,6 +3,7 @@ import {
   BALANCE_VARIANT_IDS,
   EXERCISE_EDGES,
   MOVEMENT_VARIANTS,
+  OPT_IN_VARIANT_IDS,
   findSafeSubstitutes,
   getLateralSwaps,
   getMuscleCoverage,
@@ -10,6 +11,7 @@ import {
   getRegressions,
   getVariantById,
 } from '../src/data';
+import { EXPANDED_SPECS } from '../src/data/exercises-expanded';
 import {
   EQUIPMENT_TIERS,
   IMPACT_TIERS,
@@ -37,9 +39,9 @@ function hasCycle(relation: 'progression' | 'regression'): boolean {
 }
 
 describe('exercise library', () => {
-  it('has exactly 40 unique, versioned variants', () => {
-    expect(MOVEMENT_VARIANTS).toHaveLength(40);
-    expect(ids.size).toBe(40);
+  it('has at least 90 unique, versioned variants', () => {
+    expect(MOVEMENT_VARIANTS.length).toBeGreaterThanOrEqual(90);
+    expect(ids.size).toBe(MOVEMENT_VARIANTS.length);
     expect(MOVEMENT_VARIANTS.every((v) => v.version >= 1)).toBe(true);
     expect(Object.isFrozen(MOVEMENT_VARIANTS[0]?.muscleRoles[0])).toBe(true);
     expect(Object.isFrozen(EXERCISE_EDGES[0]?.gate)).toBe(true);
@@ -73,6 +75,18 @@ describe('exercise library', () => {
       expect(ids.has(e.fromVariantId)).toBe(true);
       expect(ids.has(e.toVariantId)).toBe(true);
       expect(e.fromVariantId).not.toBe(e.toVariantId);
+    }
+  });
+
+  it('wires every expanded variant into the graph', () => {
+    const linked = new Set(EXERCISE_EDGES.flatMap((e) => [e.fromVariantId, e.toVariantId]));
+    expect(EXPANDED_SPECS.filter((s) => !linked.has(s.id)).map((s) => s.id)).toEqual([]);
+  });
+
+  it('never substitutes opt-in moves for main movements', () => {
+    for (const v of MOVEMENT_VARIANTS.filter((m) => !OPT_IN_VARIANT_IDS.has(m.id))) {
+      const subs = findSafeSubstitutes(v.id, { maxImpactTier: 3 });
+      expect(subs.filter((s) => OPT_IN_VARIANT_IDS.has(s.id))).toEqual([]);
     }
   });
 

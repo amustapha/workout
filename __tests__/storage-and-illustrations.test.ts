@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { MOVEMENT_VARIANTS } from '../src/data/exercises';
+import { EXPANDED_SPECS } from '../src/data/exercises-expanded';
 import {
   FRAME_KEYS,
   ILLUSTRATION_POSES,
+  ILLUSTRATION_VIEWBOX,
   getFrameCaption,
   getIllustrationPose,
 } from '../src/data/illustration-poses';
@@ -180,9 +182,9 @@ describe('AsyncStorageWorkoutRepository', () => {
 describe('illustration poses', () => {
   const assetIds = [...new Set(MOVEMENT_VARIANTS.map((v) => v.assetSetId))];
 
-  it('covers all 40 assetSetIds exactly once', () => {
-    expect(assetIds).toHaveLength(40);
-    expect(ILLUSTRATION_POSES).toHaveLength(40);
+  it('covers every assetSetId exactly once', () => {
+    expect(assetIds.length).toBeGreaterThanOrEqual(90);
+    expect(ILLUSTRATION_POSES).toHaveLength(assetIds.length);
     expect(new Set(ILLUSTRATION_POSES.map((p) => p.assetSetId))).toEqual(new Set(assetIds));
   });
 
@@ -203,6 +205,26 @@ describe('illustration poses', () => {
       expect(getFrameCaption(v, key).length).toBeGreaterThan(5);
     }
     expect(JSON.stringify(pose?.frames.mistake.joints)).not.toBe(JSON.stringify(pose?.frames.setup.joints));
+  });
+
+  it.each(ILLUSTRATION_POSES.map((p) => [p.variantId, p] as const))('%s stays inside the viewBox and above the floor', (_id, p) => {
+    for (const key of FRAME_KEYS) {
+      const { joints } = p.frames[key];
+      for (const [x, y] of Object.values(joints)) {
+        expect(x).toBeGreaterThanOrEqual(1);
+        expect(x).toBeLessThanOrEqual(99);
+        expect(y).toBeLessThanOrEqual(85);
+        expect(y).toBeGreaterThanOrEqual(ILLUSTRATION_VIEWBOX.y);
+      }
+      expect(joints.head[1] - 5.5).toBeGreaterThanOrEqual(ILLUSTRATION_VIEWBOX.y);
+    }
+  });
+
+  it('gives every expanded pose a motion cue', () => {
+    for (const s of EXPANDED_SPECS) {
+      const v = MOVEMENT_VARIANTS.find((m) => m.id === s.id);
+      expect(getIllustrationPose(v?.assetSetId ?? '')?.frames.setup.arrows.length, s.id).toBeGreaterThan(0);
+    }
   });
 
   it('seated variants use seated geometry, never a standing pose', () => {

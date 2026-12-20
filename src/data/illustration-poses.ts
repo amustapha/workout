@@ -1,5 +1,6 @@
 import type { MovementVariant, Posture } from '../domain/types';
 import { getVariantById } from './catalog';
+import { EXPANDED_POSES } from './illustration-poses-expanded';
 
 // Pure-TS articulated keyframe poses (side view, figure faces right). Angles are screen degrees:
 // 0 = right, 90 = down, -90 = up. Joint positions are resolved once by forward kinematics.
@@ -174,7 +175,7 @@ const mat: Shape[] = [{ t: 'rect', x: 2, y: 82, w: 96, h: 2.5 }];
 
 // ---------- authoring ----------
 
-interface PoseInput {
+export interface PoseInput {
   id: string;
   posture: Posture;
   camera?: CameraAngle;
@@ -187,6 +188,8 @@ interface PoseInput {
   peak: FrameSpec;
   finish?: FrameSpec;
   mistake: FrameSpec;
+  /** Equipment that moves with the figure, derived from each frame's joints. */
+  gear?: (j: Joints) => Shape[];
   extra?: Partial<Record<FrameKey, Shape[]>>;
   arrows?: Partial<Record<FrameKey, Array<[number, number, number, number]>>>;
 }
@@ -220,7 +223,7 @@ function build(p: PoseInput): IllustrationPose {
     key,
     joints: joints[key],
     arrows: [...arrows, ...custom(key)],
-    shapes: p.extra?.[key] ?? [],
+    shapes: [...(p.gear?.(joints[key]) ?? []), ...(p.extra?.[key] ?? [])],
   });
   const anchorPt = joints.setup[p.anchor[0]];
   return {
@@ -288,7 +291,7 @@ const POSES: readonly PoseInput[] = [
   {
     id: 'sq_jump', posture: 'standing', track: 'hip', anchor: ['ankle', 'Take-off spot'],
     setup: stand({ shin: 115, thigh: 15, torso: -58, upper: 140, fore: 130 }),
-    peak: stand({ ankle: [50, 72], torso: -92, upper: -80, fore: -85 }),
+    peak: stand({ ankle: [50, 72], torso: -92, upper: 20, fore: -25 }),
     finish: stand({ shin: 105, thigh: 10, torso: -62, upper: 60, fore: 30 }),
     mistake: stand({ torso: -80 }),
   },
@@ -360,9 +363,9 @@ const POSES: readonly PoseInput[] = [
   },
   {
     id: 'ph_floor_pushup', posture: 'prone', props: mat, track: 'head', anchor: ['ankle', 'Toes planted'],
-    setup: plank(24, [10, 84]),
-    peak: plank(8, [10, 84], { upper: 160, fore: 17 }),
-    mistake: plank(24, [10, 84], { torso: -35, thigh: 150, shin: 158 }),
+    setup: plank(24, [10, 81]),
+    peak: plank(8, [10, 81], { upper: 160, fore: 17 }),
+    mistake: plank(24, [10, 81], { torso: -35, thigh: 150, shin: 158 }),
   },
   {
     id: 'pl_seated_band_row', posture: 'seated', props: chair(), band: [94, 46], track: 'wrist',
@@ -424,13 +427,13 @@ const POSES: readonly PoseInput[] = [
     id: 'ca_wall_plank', posture: 'standing', props: wall(92), anchor: ['wrist', 'Forearms on wall'],
     setup: plank(60, [46, 84], { upper: 20, fore: -80 }),
     peak: plank(65, [46, 84], { upper: 15, fore: -85 }),
-    mistake: { ankle: [46, 84], torso: -65, thigh: 138, shin: 130, upper: 20, fore: -80 },
+    mistake: { ankle: [45, 84], torso: -65, thigh: 138, shin: 130, upper: 20, fore: -80 },
   },
   {
     id: 'ca_forearm_plank', posture: 'prone', props: mat, anchor: ['wrist', 'Forearms on floor'],
-    setup: plank(10, [10, 84], { upper: 90, fore: 0 }),
-    peak: plank(14, [10, 84], { upper: 90, fore: 0 }),
-    mistake: plank(26, [10, 84], { upper: 90, fore: 0 }),
+    setup: plank(10, [10, 79], { upper: 90, fore: 0 }),
+    peak: plank(14, [10, 79], { upper: 90, fore: 0 }),
+    mistake: plank(26, [10, 79], { upper: 90, fore: 0 }),
   },
   {
     id: 'cr_seated_pallof', posture: 'seated', props: chair(), band: [94, 46], track: 'wrist',
@@ -542,7 +545,7 @@ const POSES: readonly PoseInput[] = [
   },
 ];
 
-export const ILLUSTRATION_POSES: readonly IllustrationPose[] = POSES.map(build);
+export const ILLUSTRATION_POSES: readonly IllustrationPose[] = [...POSES, ...EXPANDED_POSES].map(build);
 
 const BY_ASSET: ReadonlyMap<string, IllustrationPose> = new Map(
   ILLUSTRATION_POSES.map((p) => [p.assetSetId, p]),
