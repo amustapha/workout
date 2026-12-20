@@ -1,6 +1,6 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Platform, View } from 'react-native';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter, type Theme as NavTheme } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, usePathname, useRouter, type Theme as NavTheme } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { Nunito_500Medium } from '@expo-google-fonts/nunito/500Medium';
@@ -77,6 +77,9 @@ function ThemedApp({ ready }: { ready: boolean }) {
 
 function useAlarmNotificationRouting() {
   const router = useRouter();
+  const pathname = usePathname();
+  const pathRef = useRef(pathname);
+  pathRef.current = pathname;
   useEffect(() => {
     if (Platform.OS === 'web') return undefined;
     let cleanup: (() => void) | undefined;
@@ -84,8 +87,17 @@ function useAlarmNotificationRouting() {
     void import('expo-notifications')
       .then((Notifications) => {
         if (cancelled) return;
+        const openAlarm = () => {
+          if (pathRef.current !== '/alarm') router.push('/alarm');
+        };
+        void Notifications.getLastNotificationResponseAsync().then((last) => {
+          if (cancelled || !last) return;
+          if (!isAlarmData(last.notification.request.content.data)) return;
+          if (last.actionIdentifier === ALARM_ACTION_SNOOZE) return;
+          openAlarm();
+        }).catch(() => undefined);
         const received = Notifications.addNotificationReceivedListener((n) => {
-          if (isAlarmData(n.request.content.data)) router.push('/alarm');
+          if (isAlarmData(n.request.content.data)) openAlarm();
         });
         const response = Notifications.addNotificationResponseReceivedListener((r) => {
           if (!isAlarmData(r.notification.request.content.data)) return;
@@ -93,7 +105,7 @@ function useAlarmNotificationRouting() {
             void snoozeAlarmReminder(DEFAULT_SNOOZE_MIN);
             return;
           }
-          router.push('/alarm');
+          openAlarm();
         });
         cleanup = () => {
           received.remove();
