@@ -1,4 +1,5 @@
-import type { MovementVariant } from '../domain/types';
+import type { MovementVariant, Posture } from '../domain/types';
+import { getVariantById } from './catalog';
 import {
   ILLUSTRATION_VIEWBOX,
   type Arrow,
@@ -9,10 +10,12 @@ import {
   type Shape,
 } from './illustration-poses';
 
-export type AnimationPhase = 'lowering' | 'peak' | 'returning' | 'hold';
+export type AnimationPhase = 'lowering' | 'lifting' | 'moving' | 'peak' | 'returning' | 'hold';
 
 export const PHASE_LABELS: Record<AnimationPhase, string> = {
   lowering: 'Lowering',
+  lifting: 'Lifting',
+  moving: 'Moving',
   peak: 'Peak',
   returning: 'Returning',
   hold: 'Hold & Breathe',
@@ -23,6 +26,11 @@ export interface BreathingCue {
   cy: number;
   radius: number;
   opacity: number;
+}
+
+export interface ReducedMotionStop {
+  label: string;
+  progress: number;
 }
 
 export interface InterpolatedPoseFrame {
@@ -48,8 +56,8 @@ export interface PoseBoundsReport {
 
 const HEAD_RADIUS = 5.5;
 const DISTINCT_FRAME_THRESHOLD = 1.0;
-const ISOMETRIC_MOTION_THRESHOLD = 7.5;
-const PLANTED_ANKLE_THRESHOLD = 0.5;
+const SYNTHETIC_ISOMETRIC_THRESHOLD = 1.0;
+const PLANTED_JOINT_THRESHOLD = 0.5;
 const MIN_CYCLE_MS = 2400;
 const MAX_CYCLE_MS = 3600;
 
@@ -82,8 +90,8 @@ function angleOf(from: Pt, to: Pt): number {
 }
 
 function lerpAngle(a: number, b: number, t: number): number {
-  let diff = ((b - a + Math.PI) % (2 * Math.PI)) - Math.PI;
-  if (diff < -Math.PI) diff += 2 * Math.PI;
+  const tau = 2 * Math.PI;
+  const diff = ((((b - a + Math.PI) % tau) + tau) % tau) - Math.PI;
   return a + diff * t;
 }
 
@@ -171,11 +179,65 @@ function interpolateSegment(
   return stepRad(origin, lerpAngle(a1, a2, t), lerp(l1, l2, t));
 }
 
+function crossBend(root: Pt, mid: Pt, tip: Pt): number {
+  return (mid[0] - root[0]) * (tip[1] - root[1]) - (mid[1] - root[1]) * (tip[0] - root[0]);
+}
+
+/** Two-bone IK solver keeping `tip` locked on a fixed anchor (bar, wall, floor) while preserving segment lengths. */
+function solveTwoBoneIK(root: Pt, target: Pt, l1: number, l2: number, bendSign: 1 | -1): { mid: Pt; end: Pt } {
+  const span = dist(root, target);
+  const maxReach = Math.max(0.01, l1 + l2 - 0.01);
+  const minReach = Math.abs(l1 - l2) + 0.01;
+  const d = clamp(span, minReach, maxReach);
+  const aim = angleOf(root, target);
+  const cosInner = clamp((d * d + l1 * l1 - l2 * l2) / (2 * d * l1), -1, 1);
+  const inner = Math.acos(cosInner);
+  const firstAngle = aim - bendSign * inner;
+  const mid = stepRad(root, firstAngle, l1);
+  const end = span <= maxReach + 0.5 ? [round1(target[0]), round1(target[1])] as Pt : stepRad(root, aim, d);
+  return { mid, end };
+}
+
+function solvePlantedArm(
+  shoulder: Pt,
+  fromShoulder: Pt,
+  fromElbow: Pt,
+  fromWrist: Pt,
+  toShoulder: Pt,
+  toElbow: Pt,
+  toWrist: Pt,
+  t: number,
+): { elbow: Pt; wrist: Pt } {
+  const targetWrist = lerpPt(fromWrist, toWrist, t);
+  const upperLen = lerp(dist(fromShoulder, fromElbow), dist(toShoulder, toElbow), t);
+  const foreLen = lerp(dist(fromElbow, fromWrist), dist(toElbow, toWrist), t);
+  const c1 = crossBend(fromShoulder, fromElbow, fromWrist);
+  const c2 = crossBend(toShoulder, toElbow, toWrist);
+  const s1: 1 | -1 = c1 >= 0 ? 1 : -1;
+  const s2: 1 | -1 = c2 >= 0 ? 1 : -1;
+  if (s1 === s2) {
+    const solved = solveTwoBoneIK(shoulder, targetWrist, upperLen, foreLen, s1);
+    return { elbow: solved.mid, wrist: solved.end };
+  }
+  // Opposite bend sides across a nearly-straight arm: cross over near the straighter pose
+  // so both endpoints match seamlessly without collapsing limb length mid-flexion.
+  const sol1 = solveTwoBoneIK(shoulder, targetWrist, upperLen, foreLen, s1);
+  const sol2 = solveTwoBoneIK(shoulder, targetWrist, upperLen, foreLen, s2);
+  const straighterIsFrom = Math.abs(c1) <= Math.abs(c2);
+  const blend = straighterIsFrom ? clamp(t / 0.25, 0, 1) : clamp((t - 0.75) / 0.25, 0, 1);
+  return {
+    elbow: lerpPt(sol1.mid, sol2.mid, easeInOutSine(blend)),
+    wrist: sol1.end,
+  };
+}
+
 function interpolateJoints(from: Joints, to: Joints, t: number): Joints {
   if (t <= 0) return cloneJoints(from);
   if (t >= 1) return cloneJoints(to);
 
-  const anklePlanted = dist(from.ankle, to.ankle) < PLANTED_ANKLE_THRESHOLD;
+  const anklePlanted = dist(from.ankle, to.ankle) < PLANTED_JOINT_THRESHOLD;
+  const wristPlanted = dist(from.wrist, to.wrist) < PLANTED_JOINT_THRESHOLD;
+
   let hip: Pt;
   let knee: Pt;
   let ankle: Pt;
@@ -197,8 +259,26 @@ function interpolateJoints(from: Joints, to: Joints, t: number): Joints {
   const neck = interpolateSegment(hip, from.hip, from.neck, to.hip, to.neck, t);
   const head = interpolateSegment(neck, from.neck, from.head, to.neck, to.head, t);
   const shoulder = interpolateSegment(hip, from.hip, from.shoulder, to.hip, to.shoulder, t);
-  const elbow = interpolateSegment(shoulder, from.shoulder, from.elbow, to.shoulder, to.elbow, t);
-  const wrist = interpolateSegment(elbow, from.elbow, from.wrist, to.elbow, to.wrist, t);
+
+  let elbow: Pt;
+  let wrist: Pt;
+  if (wristPlanted) {
+    const solved = solvePlantedArm(
+      shoulder,
+      from.shoulder,
+      from.elbow,
+      from.wrist,
+      to.shoulder,
+      to.elbow,
+      to.wrist,
+      t,
+    );
+    elbow = solved.elbow;
+    wrist = solved.wrist;
+  } else {
+    elbow = interpolateSegment(shoulder, from.shoulder, from.elbow, to.shoulder, to.elbow, t);
+    wrist = interpolateSegment(elbow, from.elbow, from.wrist, to.elbow, to.wrist, t);
+  }
 
   const result: Joints = { hip, neck, head, shoulder, elbow, wrist, knee, ankle };
 
@@ -207,10 +287,17 @@ function interpolateJoints(from: Joints, to: Joints, t: number): Joints {
     const tE2 = to.elbow2 ?? to.elbow;
     const fW2 = from.wrist2 ?? from.wrist;
     const tW2 = to.wrist2 ?? to.wrist;
-    const elbow2 = interpolateSegment(shoulder, from.shoulder, fE2, to.shoulder, tE2, t);
-    const wrist2 = interpolateSegment(elbow2, fE2, fW2, tE2, tW2, t);
-    result.elbow2 = elbow2;
-    result.wrist2 = wrist2;
+    const wrist2Planted = dist(fW2, tW2) < PLANTED_JOINT_THRESHOLD;
+    if (wrist2Planted) {
+      const solved = solvePlantedArm(shoulder, from.shoulder, fE2, fW2, to.shoulder, tE2, tW2, t);
+      result.elbow2 = solved.elbow;
+      result.wrist2 = solved.wrist;
+    } else {
+      const elbow2 = interpolateSegment(shoulder, from.shoulder, fE2, to.shoulder, tE2, t);
+      const wrist2 = interpolateSegment(elbow2, fE2, fW2, tE2, tW2, t);
+      result.elbow2 = elbow2;
+      result.wrist2 = wrist2;
+    }
   }
 
   if (from.knee2 || to.knee2 || from.ankle2 || to.ankle2) {
@@ -301,25 +388,50 @@ function interpolateShapes(fromShapes: readonly Shape[], toShapes: readonly Shap
   return t < 0.5 ? [...fromShapes] : [...toShapes];
 }
 
-/** Returns true when setup, peak, and finish are identical or nearly identical (isometric holds & breathing). */
+/**
+ * Classifies isometric holds & breathing exercises explicitly from domain metadata
+ * (tempo containing "hold" or primary diaphragm breathing role), with a strict static fallback
+ * for synthetic poses outside the catalog.
+ */
 export function isIsometricPose(assetSet: IllustrationPose): boolean {
+  const variant = getVariantById(assetSet.variantId);
+  if (variant) {
+    const tempo = variant.instructions.defaultTempo?.toLowerCase() ?? '';
+    if (tempo.includes('hold')) return true;
+    if (variant.id.includes('breathing')) return true;
+    return false;
+  }
   const { setup, peak, finish } = assetSet.frames;
   const maxDelta = Math.max(
     maxJointDistance(setup.joints, peak.joints),
     maxJointDistance(peak.joints, finish.joints),
     maxJointDistance(finish.joints, setup.joints),
   );
-  return maxDelta < ISOMETRIC_MOTION_THRESHOLD;
+  return maxDelta < SYNTHETIC_ISOMETRIC_THRESHOLD;
 }
 
-function applyBreathingMotion(joints: Joints, progress01: number): { joints: Joints; cue: BreathingCue } {
+function applyBreathingMotion(
+  joints: Joints,
+  progress01: number,
+  posture: Posture,
+): { joints: Joints; cue: BreathingCue } {
   const breath = 0.5 - 0.5 * Math.cos(2 * Math.PI * progress01);
-  const liftY = -1.6 * breath;
-  const ribShiftX = 0.4 * breath;
+  const isInclinedOrPlank =
+    posture === 'prone' ||
+    posture === 'supine' ||
+    posture === 'side_lying' ||
+    Math.abs(joints.shoulder[0] - joints.hip[0]) > 5;
+
+  const liftY = isInclinedOrPlank ? -1.0 * breath : -1.5 * breath;
+  const ribShiftX = isInclinedOrPlank ? 0 : 0.3 * breath;
   const maxHeadLift = ILLUSTRATION_VIEWBOX.y + HEAD_RADIUS - joints.head[1];
   const safeLiftY = Math.max(liftY, Math.min(0, maxHeadLift));
 
   const next: Joints = cloneJoints(joints);
+  if (isInclinedOrPlank) {
+    // Shift hip proportionally with shoulder/neck/head so plank lines stay straight.
+    next.hip = [joints.hip[0], round1(joints.hip[1] + safeLiftY * 0.55)];
+  }
   next.shoulder = [round1(joints.shoulder[0] + ribShiftX), round1(joints.shoulder[1] + safeLiftY)];
   next.neck = [round1(joints.neck[0] + ribShiftX * 0.7), round1(joints.neck[1] + safeLiftY)];
   next.head = [round1(joints.head[0] + ribShiftX * 0.5), round1(joints.head[1] + safeLiftY)];
@@ -336,7 +448,7 @@ function applyBreathingMotion(joints: Joints, progress01: number): { joints: Joi
   return { joints: clamped, cue };
 }
 
-function hasDistinctFinish(assetSet: IllustrationPose): boolean {
+export function hasDistinctFinish(assetSet: IllustrationPose): boolean {
   const { setup, finish } = assetSet.frames;
   if (maxJointDistance(setup.joints, finish.joints) >= DISTINCT_FRAME_THRESHOLD) return true;
   const setupExtra = assetSet.extra?.setup ?? [];
@@ -344,14 +456,76 @@ function hasDistinctFinish(assetSet: IllustrationPose): boolean {
   return JSON.stringify(setupExtra) !== JSON.stringify(finishExtra);
 }
 
-function resolvePhase(progress: number, isometric: boolean, threePhase: boolean): AnimationPhase {
+/** Returns the exact progress01 where an authored keyframe occurs in the continuous cycle. */
+export function getKeyframeProgress(assetSet: IllustrationPose, key: FrameKey): number {
+  if (key === 'setup' || key === 'mistake') return 0;
+  if (hasDistinctFinish(assetSet)) {
+    return key === 'peak' ? 1 / 3 : 2 / 3;
+  }
+  return key === 'peak' ? 0.5 : 0;
+}
+
+/** Returns reduced-motion scrubber stops aligned to the movement's actual keyframe timings. */
+export function getReducedMotionStops(assetSet: IllustrationPose): readonly ReducedMotionStop[] {
+  if (hasDistinctFinish(assetSet)) {
+    return [
+      { label: 'Start', progress: 0 },
+      { label: 'Peak', progress: 1 / 3 },
+      { label: 'Finish', progress: 2 / 3 },
+      { label: 'Return', progress: 5 / 6 },
+    ];
+  }
+  return [
+    { label: 'Start', progress: 0 },
+    { label: 'Mid', progress: 0.25 },
+    { label: 'Peak', progress: 0.5 },
+    { label: 'Return', progress: 0.75 },
+  ];
+}
+
+function firstPhaseDirection(assetSet: IllustrationPose): 'lowering' | 'lifting' | 'moving' {
+  const s = assetSet.frames.setup.joints;
+  const p = assetSet.frames.peak.joints;
+  const hipDx = p.hip[0] - s.hip[0];
+  const hipDy = p.hip[1] - s.hip[1];
+  const wristDx = p.wrist[0] - s.wrist[0];
+  const wristDy = p.wrist[1] - s.wrist[1];
+  const headDx = p.head[0] - s.head[0];
+  const headDy = p.head[1] - s.head[1];
+
+  let dx = 0;
+  let dy = 0;
+  if (Math.abs(hipDy) >= 2.5) {
+    dx = hipDx;
+    dy = hipDy;
+  } else if (Math.abs(wristDy) >= 4.0) {
+    dx = wristDx;
+    dy = wristDy;
+  } else if (Math.abs(headDy) >= 3.0) {
+    dx = headDx;
+    dy = headDy;
+  }
+
+  if (Math.abs(dy) < Math.abs(dx) * 0.7) return 'moving';
+  if (dy > 1.5) return 'lowering';
+  if (dy < -1.5) return 'lifting';
+  return 'moving';
+}
+
+function resolvePhase(
+  assetSet: IllustrationPose,
+  progress: number,
+  isometric: boolean,
+  threePhase: boolean,
+): AnimationPhase {
   if (isometric) return 'hold';
+  const lead = firstPhaseDirection(assetSet);
   if (threePhase) {
-    if (progress < 0.25) return 'lowering';
-    if (progress < 0.62) return 'peak';
+    if (progress < 0.22) return lead;
+    if (progress <= 0.44) return 'peak';
     return 'returning';
   }
-  if (progress < 0.38) return 'lowering';
+  if (progress < 0.38) return lead;
   if (progress <= 0.62) return 'peak';
   return 'returning';
 }
@@ -400,7 +574,7 @@ export function interpolatePoseCycle(assetSet: IllustrationPose, progress01: num
   let breathingCue: BreathingCue | undefined;
 
   if (isometric) {
-    const breathed = applyBreathingMotion(joints, progress);
+    const breathed = applyBreathingMotion(joints, progress, assetSet.posture);
     joints = breathed.joints;
     breathingCue = breathed.cue;
   }
@@ -415,7 +589,7 @@ export function interpolatePoseCycle(assetSet: IllustrationPose, progress01: num
     shapes = interpolateShapes(fromFrame.shapes, toFrame.shapes, localT);
   }
 
-  const phase = resolvePhase(progress, isometric, threePhase);
+  const phase = resolvePhase(assetSet, progress, isometric, threePhase);
   const arrows = localT < 0.5 ? fromFrame.arrows : toFrame.arrows;
 
   return {
@@ -446,7 +620,6 @@ export function getCycleDurationMs(variant: MovementVariant): number {
     const c3 = tempoMatch[3]?.toLowerCase() === 'x' ? 0.5 : Number(tempoMatch[3]);
     const c4 = Number(tempoMatch[4]);
     const total = c1 + c2 + c3 + c4;
-    // Map typical 2..10s tempo totals smoothly into [2400, 3600] ms.
     const scaled = 2200 + total * 160;
     return Math.round(clamp(scaled, MIN_CYCLE_MS, MAX_CYCLE_MS));
   }
