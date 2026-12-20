@@ -10,6 +10,7 @@ export default function RootLayout() {
         <StatusBar style="auto" />
         <Stack screenOptions={{ headerTitle: 'Workout' }}>
           <Stack.Screen name="index" options={{ headerTitle: 'Workout' }} />
+          <Stack.Screen name="customize" options={{ headerTitle: 'Customize Plan' }} />
           <Stack.Screen
             name="onboarding"
             options={{ headerTitle: 'Setup', headerBackVisible: false }}

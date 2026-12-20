@@ -44,6 +44,7 @@ export interface WorkoutStoreValue {
   sessionResults: SessionResult[];
   bootstrapRoute: BootstrapRoute;
   updateOccurrence: (occurrence: ScheduledOccurrence) => Promise<void>;
+  updateWeekPlan: (nextPlan: WeekPlan) => Promise<void>;
   appendSessionResult: (result: SessionResult) => Promise<PostSessionRecommendation | null>;
   completeOnboarding: (
     profile: UserProfile,
@@ -127,6 +128,15 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
     },
     [weekPlan],
   );
+
+  const updateWeekPlan = useCallback(async (nextPlan: WeekPlan) => {
+    const repo = repoRef.current;
+    await repo.saveWeekPlan(nextPlan);
+    for (const occ of nextPlan.occurrences) {
+      await repo.upsertOccurrence(occ);
+    }
+    setWeekPlan(nextPlan);
+  }, []);
 
   const appendSessionResult = useCallback(
     async (result: SessionResult): Promise<PostSessionRecommendation | null> => {
@@ -248,6 +258,7 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       sessionResults,
       bootstrapRoute,
       updateOccurrence,
+      updateWeekPlan,
       appendSessionResult,
       completeOnboarding,
       recordSafetyDecision,
@@ -260,6 +271,7 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       appendSessionResult,
       sessionResults,
       updateOccurrence,
+      updateWeekPlan,
       acknowledgeClinicianClearance,
       bootstrapRoute,
       completeOnboarding,
