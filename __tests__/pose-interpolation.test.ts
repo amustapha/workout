@@ -203,6 +203,32 @@ describe('pose-interpolation engine across all 95 MovementVariants', () => {
       const degDiff = Math.abs(((midAngle - baseAngle) * 180) / Math.PI);
       expect(degDiff).toBeLessThan(6);
     }
+
+    // Holds stay at their authored hold pose (hips & ankles stay put; no repeated reps)
+    const holdStabilityIds = ['sq_wall_sit', 'mb_childs_pose', 'ca_forearm_plank'];
+    for (const id of holdStabilityIds) {
+      const variant = MOVEMENT_VARIANTS.find((v) => v.id === id);
+      expect(variant, id).toBeDefined();
+      if (!variant) continue;
+      const pose = getIllustrationPose(variant.assetSetId);
+      expect(pose, id).toBeDefined();
+      if (!pose) continue;
+
+      const authoredHold = pose.frames.peak.joints;
+      for (const t of SAMPLE_TIMES) {
+        const frame = interpolatePoseCycle(pose, t);
+        const ankleDrift = Math.hypot(
+          frame.joints.ankle[0] - authoredHold.ankle[0],
+          frame.joints.ankle[1] - authoredHold.ankle[1],
+        );
+        const hipDrift = Math.hypot(
+          frame.joints.hip[0] - authoredHold.hip[0],
+          frame.joints.hip[1] - authoredHold.hip[1],
+        );
+        expect(ankleDrift, `${id} ankle @ t=${t}`).toBeLessThan(0.1);
+        expect(hipDrift, `${id} hip @ t=${t}`).toBeLessThanOrEqual(1.0);
+      }
+    }
   });
 
   it('keeps planted wrists anchored on bars/surfaces across the cycle (e.g. pullup & inverted row)', () => {
