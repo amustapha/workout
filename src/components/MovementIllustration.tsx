@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { MOVEMENT_VARIANTS } from '../data/exercises';
 import {
@@ -75,7 +75,13 @@ export interface PoseFigureProps {
 }
 
 /** The stick-figure drawing for a static keyframe or continuously interpolated pose. */
-export function PoseFigure({ assetSetId, frameKey = 'peak', interpolated, width, minimal = false }: PoseFigureProps) {
+export const PoseFigure = memo(function PoseFigure({
+  assetSetId,
+  frameKey = 'peak',
+  interpolated,
+  width,
+  minimal = false,
+}: PoseFigureProps) {
   const pose = getIllustrationPose(assetSetId);
   if (!pose) return null;
 
@@ -168,7 +174,7 @@ export function PoseFigure({ assetSetId, frameKey = 'peak', interpolated, width,
       ) : null}
     </Svg>
   );
-}
+});
 
 /** Small decorative thumbnail (peak frame) for exercise tiles and lists. */
 export function MovementThumb({ assetSetId, size = 64 }: { assetSetId: string; size?: number }) {
@@ -191,7 +197,7 @@ export interface MovementIllustrationProps {
   testID?: string;
 }
 
-export function MovementIllustration({
+export const MovementIllustration = memo(function MovementIllustration({
   assetSetId,
   width = 300,
   initialFrame = 'setup',
@@ -210,17 +216,23 @@ export function MovementIllustration({
   const [progress, setProgress] = useState<number>(initialProgress);
   const [showMistake, setShowMistake] = useState<boolean>(initialFrame === 'mistake');
   const [playing, setPlaying] = useState<boolean>(() => !reduced && initialFrame !== 'mistake');
+  const [appActive, setAppActive] = useState<boolean>(() => AppState.currentState !== 'background');
   const lastTimeRef = useRef<number | null>(null);
 
   const cycleDurationMs = variant ? getCycleDurationMs(variant) : 2800;
   const canAutoPlay = showPlayToggle && !reduced;
-  const shouldAnimate = playing && canAutoPlay && !showMistake;
+  const shouldAnimate = playing && canAutoPlay && !showMistake && appActive;
 
   useEffect(() => {
     setProgress(initialProgress);
     setShowMistake(initialFrame === 'mistake');
     lastTimeRef.current = null;
   }, [assetSetId, initialFrame, initialProgress]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => setAppActive(state !== 'background'));
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     if (reduced) setPlaying(false);
@@ -257,7 +269,7 @@ export function MovementIllustration({
   }
 
   const interpolated = interpolatePoseCycle(pose, progress);
-  const reducedStops = getReducedMotionStops(pose);
+  const reducedStops = reduced ? getReducedMotionStops(pose) : [];
   const activePhaseLabel = showMistake ? '✕ Common Mistake' : interpolated.phaseLabel;
   const cueText = movementCueFor(variant, interpolated.isIsometric, showMistake);
   const progressPct = Math.round(progress * 100);
@@ -413,7 +425,7 @@ export function MovementIllustration({
       )}
     </View>
   );
-}
+});
 
 const createStyles = (t: Theme) =>
   StyleSheet.create({

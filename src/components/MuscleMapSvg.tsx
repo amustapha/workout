@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { memo, useId } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, G, Line, Path, Pattern, Rect, Text as SvgText } from 'react-native-svg';
 import type { MuscleDisplayGroup, MuscleRole, MuscleRoleAssignment } from '../domain/types';
@@ -64,7 +64,7 @@ function styleFor(role: MuscleRole | undefined, hatchUrl: string, showStabilizer
   }
 }
 
-export function MuscleMapSvg({
+export const MuscleMapSvg = memo(function MuscleMapSvg({
   roles,
   mode = 'detail',
   showStabilizers = false,
@@ -171,7 +171,7 @@ export function MuscleMapSvg({
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrap: { alignItems: 'center', padding: 10, borderRadius: 16 },

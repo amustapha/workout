@@ -398,7 +398,18 @@ function interpolateShapes(fromShapes: readonly Shape[], toShapes: readonly Shap
  * (tempo containing "hold" or primary diaphragm breathing role), with a strict static fallback
  * for synthetic poses outside the catalog.
  */
+const isometricCache = new WeakMap<IllustrationPose, boolean>();
+const distinctFinishCache = new WeakMap<IllustrationPose, boolean>();
+
 export function isIsometricPose(assetSet: IllustrationPose): boolean {
+  const cached = isometricCache.get(assetSet);
+  if (cached !== undefined) return cached;
+  const result = computeIsometric(assetSet);
+  isometricCache.set(assetSet, result);
+  return result;
+}
+
+function computeIsometric(assetSet: IllustrationPose): boolean {
   const variant = getVariantById(assetSet.variantId);
   if (variant) {
     const tempo = variant.instructions.defaultTempo?.toLowerCase() ?? '';
@@ -454,6 +465,14 @@ function applyBreathingMotion(
 }
 
 export function hasDistinctFinish(assetSet: IllustrationPose): boolean {
+  const cached = distinctFinishCache.get(assetSet);
+  if (cached !== undefined) return cached;
+  const result = computeDistinctFinish(assetSet);
+  distinctFinishCache.set(assetSet, result);
+  return result;
+}
+
+function computeDistinctFinish(assetSet: IllustrationPose): boolean {
   const { setup, finish } = assetSet.frames;
   if (maxJointDistance(setup.joints, finish.joints) >= DISTINCT_FRAME_THRESHOLD) return true;
   const setupExtra = assetSet.extra?.setup ?? [];
