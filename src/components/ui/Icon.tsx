@@ -40,6 +40,8 @@ const PATHS = {
   bell: ['M6 9.5a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15.5 6 9.5z', 'M10 20.5a2.2 2.2 0 0 0 4 0'],
   restart: ['M4 4v5h5', 'M4.6 15a8 8 0 1 0 1.9-8.3L4 9'],
   breath: ['M3 9h10.5a2.5 2.5 0 1 0-2.5-2.5', 'M3 15h14.5a2.5 2.5 0 1 1-2.5 2.5', 'M3 12h17'],
+  volumeOn: ['M11 5L6 9H3v6h3l5 4V5z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M18.5 5.5a9 9 0 0 1 0 13'],
+  volumeOff: ['M11 5L6 9H3v6h3l5 4V5z', 'M22 9l-6 6', 'M16 9l6 6'],
 } as const;
 
 export type IconName = keyof typeof PATHS;

@@ -26,6 +26,7 @@ import {
   EffortHill,
   FadeIn,
   Icon,
+  PressableScale,
   ProgressRing,
   Segmented,
 } from '../src/components/ui';
@@ -51,7 +52,7 @@ import {
   type PlayerState,
   type StopReason,
 } from '../src/engine';
-import { intervalTransitionHaptic, sessionCompleteHaptic } from '../src/platform/haptics';
+import { createPlayerAudioController } from '../src/services/audio';
 import { useWorkoutStore } from '../src/state/workout-store';
 import { CONTENT_MAX_WIDTH, useTheme, useThemedStyles, type Theme } from '../src/theme';
 
@@ -119,11 +120,13 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
   const [state, dispatch] = useReducer(reducer, occurrence, createPlayerStateFromOccurrence);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [muted, setMuted] = useState(false);
   const [visual, setVisual] = useState<Visual>('movement');
   const [notice, setNotice] = useState<string | undefined>();
   const [pain, setPain] = useState<{ joint: Joint; score: number } | undefined>();
   const [working, setWorking] = useState<ScheduledOccurrence>(occurrence);
   const handledEnd = useRef(false);
+  const audio = useMemo(() => createPlayerAudioController(), []);
 
   const running = state.status === 'running';
   useEffect(() => {
@@ -142,11 +145,23 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
   const upcoming = nextSegment(state);
 
   useEffect(() => {
-    if (state.status === 'running' && state.index > 0) void intervalTransitionHaptic();
-  }, [state.index, state.status]);
-  useEffect(() => {
-    if (state.status === 'finished') void sessionCompleteHaptic();
-  }, [state.status]);
+    audio.sync({
+      status: state.status,
+      segmentIndex: state.index,
+      remainingSec: state.remainingSec,
+      segment,
+      nextSegment: upcoming,
+      drawerOpen,
+    });
+  }, [audio, drawerOpen, segment, state.index, state.remainingSec, state.status, upcoming]);
+
+  useEffect(() => () => audio.dispose(), [audio]);
+
+  const toggleMute = () => {
+    const nextMuted = !muted;
+    setMuted(nextMuted);
+    audio.setMuted(nextMuted);
+  };
 
   const zones = useMemo(() => timelineZones(state.segments, 28), [state.segments]);
   const blocks = useMemo(() => blockProgress(state.segments, state.index), [state.segments, state.index]);
@@ -156,6 +171,7 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
     state.remainingSec + state.segments.slice(state.index + 1).reduce((sum, seg) => sum + seg.durationSec, 0);
 
   const openDrawer = () => {
+    audio.stop();
     dispatch({ type: 'pause', reason: 'safety_drawer' });
     setDrawerOpen(true);
   };
@@ -178,6 +194,7 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
   const handleEmergency = () => {
     if (handledEnd.current) return;
     handledEnd.current = true;
+    audio.stop();
     setDrawerOpen(false);
     const stopped = stopPlayer(state, 'emergency');
     dispatch({ type: 'stop', reason: 'emergency' });
@@ -211,6 +228,7 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
 
   const handleStop = (reason: StopReason, painInfo?: { joint: Joint; score: number }) => {
     if (painInfo) setPain(painInfo);
+    audio.stop();
     setDrawerOpen(false);
     dispatch({ type: 'stop', reason });
   };
@@ -239,17 +257,32 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
   const currentBlock = blocks.indexOf('current') + 1;
   let eyebrow = '';
   if (segment) eyebrow = `${PHASE_WORDS[segment.phase]} · ${segmentKindWord(segment.kind)}`;
+  const minutesLeftText = `${Math.max(1, Math.ceil(remainingTotalSec / 60))} min left`;
+  const progressMeta =
+    blocks.length > 0 ? `Part ${Math.max(1, currentBlock)} of ${blocks.length} · ${minutesLeftText}` : minutesLeftText;
 
   return (
     <SafeAreaView style={s.safe} edges={['top', 'bottom', 'left', 'right']}>
       <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false} testID="player-screen">
         <View style={s.topRow}>
-          <AppText variant="caption" color="textMuted">
-            {blocks.length > 0 ? `Part ${Math.max(1, currentBlock)} of ${blocks.length}` : ''}
+          <AppText variant="caption" color="textMuted" numberOfLines={1} style={s.topMeta}>
+            {progressMeta}
           </AppText>
-          <AppText variant="caption" color="textMuted">
-            {`${Math.max(1, Math.ceil(remainingTotalSec / 60))} min left`}
-          </AppText>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={muted ? 'Unmute audio cues' : 'Mute audio cues'}
+            accessibilityState={{ selected: !muted }}
+            onPress={toggleMute}
+            haptic="selection"
+            hitSlop={6}
+            testID="player-audio-toggle"
+            style={[s.audioToggle, muted ? s.audioToggleMuted : s.audioToggleActive]}
+          >
+            <Icon name={muted ? 'volumeOff' : 'volumeOn'} size={16} color={muted ? t.colors.textMuted : t.colors.primary} />
+            <AppText variant="caption" style={{ color: muted ? t.colors.textMuted : t.colors.primary }}>
+              {muted ? 'Muted' : 'Audio'}
+            </AppText>
+          </PressableScale>
         </View>
         <EffortHill zones={zones} progress={playerProgress01(state)} height={44} showLabels={false} testID="player-sparkline" />
 
@@ -388,7 +421,10 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
               icon="pause"
               variant="primary"
               size="lg"
-              onPress={() => dispatch({ type: 'pause', reason: 'user' })}
+              onPress={() => {
+                audio.stop();
+                dispatch({ type: 'pause', reason: 'user' });
+              }}
               testID="player-pause"
               style={s.grow}
             />
@@ -455,7 +491,26 @@ const createStyles = (t: Theme) =>
       width: '100%',
       alignSelf: 'center',
     },
-    topRow: { flexDirection: 'row', justifyContent: 'space-between' },
+    topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+    topMeta: { flexShrink: 1 },
+    audioToggle: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      minHeight: 34,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: t.radii.pill,
+      borderWidth: 1,
+    },
+    audioToggleActive: {
+      backgroundColor: t.colors.primarySoft,
+      borderColor: t.colors.primarySoft,
+    },
+    audioToggleMuted: {
+      backgroundColor: t.colors.surface,
+      borderColor: t.colors.border,
+    },
     heading: { gap: 2 },
     visualCard: { gap: 10, padding: 12, flexShrink: 1 },
     visualTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
