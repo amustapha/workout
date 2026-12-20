@@ -239,17 +239,20 @@ export function resolveZonedInstant(
   const mm = Number(mmStr);
 
   const naiveUtc = Date.UTC(year, month - 1, day, hh, mm, 0);
-  const offset1 = getTimezoneOffsetMs(naiveUtc, timezone);
-  const cand1 = naiveUtc - offset1;
-  const offset2 = getTimezoneOffsetMs(cand1, timezone);
-  const cand2 = naiveUtc - offset2;
+  const approxUtc = naiveUtc - getTimezoneOffsetMs(naiveUtc, timezone);
+  const probeWindowMs = 4 * 3_600_000;
+  const offsetBefore = getTimezoneOffsetMs(approxUtc - probeWindowMs, timezone);
+  const offsetAfter = getTimezoneOffsetMs(approxUtc + probeWindowMs, timezone);
 
-  const cand2Matches = matchesLocalWallClock(cand2, timezone, year, month, day, hh, mm);
+  const candBefore = naiveUtc - offsetBefore;
+  const candAfter = naiveUtc - offsetAfter;
 
-  if (cand2Matches) {
-    const earlier = cand2 - 3_600_000;
-    const later = cand2 + 3_600_000;
-    if (matchesLocalWallClock(earlier, timezone, year, month, day, hh, mm)) {
+  const beforeMatches = matchesLocalWallClock(candBefore, timezone, year, month, day, hh, mm);
+  const afterMatches = matchesLocalWallClock(candAfter, timezone, year, month, day, hh, mm);
+
+  if (beforeMatches && afterMatches) {
+    if (candBefore !== candAfter) {
+      const earlier = Math.min(candBefore, candAfter);
       return {
         isoUtc: new Date(earlier).toISOString(),
         localDate,
@@ -257,26 +260,37 @@ export function resolveZonedInstant(
         dstTransition: 'fall_back_overlap',
       };
     }
-    if (matchesLocalWallClock(later, timezone, year, month, day, hh, mm)) {
-      return {
-        isoUtc: new Date(cand2).toISOString(),
-        localDate,
-        adjustedLocalTime: localTime,
-        dstTransition: 'fall_back_overlap',
-      };
-    }
     return {
-      isoUtc: new Date(cand2).toISOString(),
+      isoUtc: new Date(candBefore).toISOString(),
       localDate,
       adjustedLocalTime: localTime,
       dstTransition: 'none',
     };
   }
 
-  // Spring-forward nonexistent wall-clock time: advance to the first valid post-gap instant.
-  const shiftedParts = getZonedDateTimeParts(cand1, timezone);
+  if (beforeMatches) {
+    return {
+      isoUtc: new Date(candBefore).toISOString(),
+      localDate,
+      adjustedLocalTime: localTime,
+      dstTransition: 'none',
+    };
+  }
+
+  if (afterMatches) {
+    return {
+      isoUtc: new Date(candAfter).toISOString(),
+      localDate,
+      adjustedLocalTime: localTime,
+      dstTransition: 'none',
+    };
+  }
+
+  // Spring-forward nonexistent wall-clock time: candBefore = naiveUtc - offsetBefore
+  // lands at or after the transition instant, shifting forward by the gap duration in all zones.
+  const shiftedParts = getZonedDateTimeParts(candBefore, timezone);
   return {
-    isoUtc: new Date(cand1).toISOString(),
+    isoUtc: new Date(candBefore).toISOString(),
     localDate: `${shiftedParts.year}-${pad2(shiftedParts.month)}-${pad2(shiftedParts.day)}`,
     adjustedLocalTime: `${pad2(shiftedParts.hour)}:${pad2(shiftedParts.minute)}`,
     dstTransition: 'spring_forward_gap',
@@ -837,14 +851,14 @@ export function fitBlocksToDurationCap(
     }
   }
 
-  // Step 2: reduce work rounds/sets on main/finisher blocks (never touch warmup/cooldown/restSec)
+  // Step 2: reduce work rounds/sets on main/finisher blocks (never touch warmup/cooldown/mobility/restSec)
   let guard = 0;
   while (calculateSessionDurationSec(working) > durationCapSec && guard < 40) {
     guard += 1;
     let reduced = false;
     for (let i = working.length - 1; i >= 0; i -= 1) {
       const block = working[i];
-      if (!block || block.phase === 'warmup' || block.phase === 'cooldown') {
+      if (!block || block.phase === 'warmup' || block.phase === 'cooldown' || block.phase === 'mobility') {
         continue;
       }
       const s = block.structure;

@@ -498,24 +498,55 @@ describe('Safety Rules, Beta-Blockers & Personas', () => {
 });
 
 describe('DST Spring-Forward & Fall-Back Snack Scheduling', () => {
-  it('shifts nonexistent spring-forward wall-clock time forward without crashing or duplicating', () => {
+  it('shifts nonexistent spring-forward wall-clock time forward across UTC-west, UTC+0, and UTC-east zones', () => {
     // America/New_York springs forward 2026-03-08 at 02:00 -> 03:00
-    const spring = resolveZonedInstant('2026-03-08', '02:30', 'America/New_York');
-    expect(spring.dstTransition).toBe('spring_forward_gap');
-    expect(spring.adjustedLocalTime).toBe('03:30');
+    const nySpring = resolveZonedInstant('2026-03-08', '02:30', 'America/New_York');
+    expect(nySpring.dstTransition).toBe('spring_forward_gap');
+    expect(nySpring.adjustedLocalTime).toBe('03:30');
 
-    const slots = scheduleSnackSlots('2026-03-08', 'America/New_York', 4, ['02:30', '08:00', '12:00', '16:00']);
+    // Europe/London springs forward 2026-03-29 at 01:00 -> 02:00
+    const londonSpring = resolveZonedInstant('2026-03-29', '01:30', 'Europe/London');
+    expect(londonSpring.dstTransition).toBe('spring_forward_gap');
+    expect(londonSpring.adjustedLocalTime).toBe('02:30');
+
+    // Europe/Paris springs forward 2026-03-29 at 02:00 -> 03:00
+    const parisSpring = resolveZonedInstant('2026-03-29', '02:30', 'Europe/Paris');
+    expect(parisSpring.dstTransition).toBe('spring_forward_gap');
+    expect(parisSpring.adjustedLocalTime).toBe('03:30');
+
+    // Australia/Sydney springs forward 2026-10-04 at 02:00 -> 03:00
+    const sydneySpring = resolveZonedInstant('2026-10-04', '02:30', 'Australia/Sydney');
+    expect(sydneySpring.dstTransition).toBe('spring_forward_gap');
+    expect(sydneySpring.adjustedLocalTime).toBe('03:30');
+
+    const slots = scheduleSnackSlots('2026-03-29', 'Europe/Paris', 4, ['02:30', '08:00', '12:00', '16:00']);
     expect(slots).toHaveLength(4);
+    expect(slots[0]!.localTime).toBe('03:30');
     expect(new Set(slots.map((s) => s.resolved.isoUtc)).size).toBe(4);
   });
 
-  it('resolves fall-back ambiguous wall-clock time deterministically with zero duplicate slots', () => {
+  it('resolves fall-back ambiguous wall-clock time deterministically across UTC-west, UTC+0, and UTC-east zones', () => {
     // America/New_York falls back 2026-11-01 at 02:00 -> 01:00
-    const fall = resolveZonedInstant('2026-11-01', '01:30', 'America/New_York');
-    expect(fall.dstTransition).toBe('fall_back_overlap');
-    expect(fall.adjustedLocalTime).toBe('01:30');
+    const nyFall = resolveZonedInstant('2026-11-01', '01:30', 'America/New_York');
+    expect(nyFall.dstTransition).toBe('fall_back_overlap');
+    expect(nyFall.adjustedLocalTime).toBe('01:30');
 
-    const slots = scheduleSnackSlots('2026-11-01', 'America/New_York', 4, ['01:30', '08:00', '12:00', '16:00']);
+    // Europe/London falls back 2026-10-25 at 02:00 -> 01:00
+    const londonFall = resolveZonedInstant('2026-10-25', '01:30', 'Europe/London');
+    expect(londonFall.dstTransition).toBe('fall_back_overlap');
+    expect(londonFall.adjustedLocalTime).toBe('01:30');
+
+    // Europe/Paris falls back 2026-10-25 at 03:00 -> 02:00
+    const parisFall = resolveZonedInstant('2026-10-25', '02:30', 'Europe/Paris');
+    expect(parisFall.dstTransition).toBe('fall_back_overlap');
+    expect(parisFall.adjustedLocalTime).toBe('02:30');
+
+    // Australia/Sydney falls back 2026-04-05 at 03:00 -> 02:00
+    const sydneyFall = resolveZonedInstant('2026-04-05', '02:30', 'Australia/Sydney');
+    expect(sydneyFall.dstTransition).toBe('fall_back_overlap');
+    expect(sydneyFall.adjustedLocalTime).toBe('02:30');
+
+    const slots = scheduleSnackSlots('2026-10-25', 'Europe/Paris', 4, ['02:30', '08:00', '12:00', '16:00']);
     expect(slots).toHaveLength(4);
     expect(new Set(slots.map((s) => s.resolved.isoUtc)).size).toBe(4);
   });
