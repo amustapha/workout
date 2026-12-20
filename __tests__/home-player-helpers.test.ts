@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { adaptationMessage, formatClock, intensityCue } from '../src/components/player/player-helpers';
 import { dayPillLabel, snackProgress, todayLocalDate } from '../src/components/home/home-helpers';
-import type { ScheduledOccurrence } from '../src/domain/types';
+import type { IntensityTarget, ScheduledOccurrence } from '../src/domain/types';
 
-const target = { zone: 3, rpeRange: [4, 5], talkCue: 'short_phrases' } as const;
+const target: IntensityTarget = { zone: 3, rpeRange: [4, 5], talkCue: 'short_phrases' };
 
 function occ(id: string, state: ScheduledOccurrence['state'], slotGroupId?: string): ScheduledOccurrence {
   return {
