@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { JOINTS, type Joint } from '../../domain/types';
-import { COLORS, onboardingSharedStyles as shared } from '../onboarding/theme';
+import { CONTENT_MAX_WIDTH, USE_NATIVE_DRIVER, useReducedMotion, useTheme, useThemedStyles, type Theme } from '../../theme';
+import { AppText, Button, Chip, Icon, PressableScale, type IconName } from '../ui';
 
 export const EMERGENCY_SYMPTOMS = [
   'Chest pain or pressure',
@@ -24,6 +25,67 @@ export interface SafetyDrawerProps {
 type View_ = 'menu' | 'pain' | 'break';
 
 const PAIN_SCORES = [4, 5, 6, 7, 8, 9, 10] as const;
+const INHALE_MS = 3000;
+const EXHALE_MS = 5000;
+
+/** Pursed-lip breathing pacer: the circle grows for 3 s (in) and shrinks for 5 s (out). */
+function BreathingGuide() {
+  const t = useTheme();
+  const reduced = useReducedMotion();
+  const scale = useRef(new Animated.Value(0.6)).current;
+  const [phase, setPhase] = useState<'in' | 'out'>('in');
+
+  useEffect(() => {
+    if (reduced) return undefined;
+    let alive = true;
+    const cycle = () => {
+      if (!alive) return;
+      setPhase('in');
+      Animated.timing(scale, { toValue: 1, duration: INHALE_MS, easing: Easing.inOut(Easing.sin), useNativeDriver: USE_NATIVE_DRIVER }).start(() => {
+        if (!alive) return;
+        setPhase('out');
+        Animated.timing(scale, { toValue: 0.6, duration: EXHALE_MS, easing: Easing.inOut(Easing.sin), useNativeDriver: USE_NATIVE_DRIVER }).start(cycle);
+      });
+    };
+    cycle();
+    return () => {
+      alive = false;
+      scale.stopAnimation();
+    };
+  }, [reduced, scale]);
+
+  let cue = phase === 'in' ? 'Breathe in' : 'Breathe out';
+  if (reduced) cue = 'In 3 · Out 5';
+
+  return (
+    <View style={guideStyles.wrap}>
+      <Animated.View
+        style={[guideStyles.circle, { backgroundColor: t.colors.successSoft, borderColor: t.colors.successStrong, transform: [{ scale }] }]}
+      />
+      <View style={guideStyles.label} pointerEvents="none">
+        <AppText variant="heading" style={{ color: t.colors.success }}>
+          {cue}
+        </AppText>
+      </View>
+    </View>
+  );
+}
+
+function OptionRow({ icon, label, onPress, testID }: { icon: IconName; label: string; onPress: () => void; testID: string }) {
+  const t = useTheme();
+  const styles = useThemedStyles(createStyles);
+  return (
+    <PressableScale accessibilityRole="button" onPress={onPress} haptic="selection" scaleTo={0.97} style={styles.option} testID={testID}>
+      <View style={[styles.optionIcon, { backgroundColor: t.colors.primarySoft }]}>
+        <Icon name={icon} size={22} color={t.colors.onPrimarySoft} />
+      </View>
+      <AppText variant="label" style={styles.flex1}>
+        {label}
+      </AppText>
+      <Icon name="chevronRight" size={20} color={t.colors.textMuted} />
+    </PressableScale>
+  );
+}
 
 export function SafetyDrawer({
   visible,
@@ -34,6 +96,8 @@ export function SafetyDrawer({
   onBreakResume,
   onBreakEnd,
 }: SafetyDrawerProps) {
+  const t = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [view, setView] = useState<View_>('menu');
   const [joint, setJoint] = useState<Joint>('knee');
   const [score, setScore] = useState<number>(4);
@@ -53,131 +117,103 @@ export function SafetyDrawer({
     <Modal visible animationType="slide" transparent onRequestClose={close}>
       <View style={styles.backdrop}>
         <SafeAreaView style={styles.sheet} edges={['bottom', 'left', 'right']} testID="safety-drawer">
+          <View style={styles.handle} />
           <ScrollView contentContainerStyle={styles.content}>
-            <Text style={styles.title} accessibilityRole="header">
+            <AppText variant="title" accessibilityRole="header">
               Not feeling well?
-            </Text>
-            <Text style={styles.lead}>The timer is paused. It will not restart until you tap Resume.</Text>
+            </AppText>
+            <AppText color="textMuted">The timer is paused. It will not restart until you tap Resume.</AppText>
 
             {view === 'menu' ? (
               <>
-                <Text style={styles.sectionRed}>Emergency symptoms — tap to stop now</Text>
-                {EMERGENCY_SYMPTOMS.map((sym, i) => (
-                  <Pressable
-                    key={sym}
-                    accessibilityRole="button"
-                    onPress={() => onEmergency(sym)}
-                    style={styles.emergencyBtn}
-                    testID={`drawer-emergency-${i}`}
-                  >
-                    <Text style={styles.emergencyText}>{sym}</Text>
-                  </Pressable>
-                ))}
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setView('pain')}
-                  style={styles.option}
-                  testID="drawer-pain"
-                >
-                  <Text style={styles.optionText}>Sharp joint pain (4/10 or more)</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setView('break')}
-                  style={styles.option}
-                  testID="drawer-break"
-                >
-                  <Text style={styles.optionText}>I just need a break</Text>
-                </Pressable>
-                <Pressable accessibilityRole="button" onPress={close} style={styles.link} testID="drawer-close">
-                  <Text style={styles.linkText}>Back to workout (stays paused)</Text>
-                </Pressable>
+                <AppText variant="eyebrow" style={{ color: t.colors.emergencyText }}>
+                  Emergency symptoms — tap to stop now
+                </AppText>
+                <View style={styles.list}>
+                  {EMERGENCY_SYMPTOMS.map((sym, i) => (
+                    <Button
+                      key={sym}
+                      label={sym}
+                      icon="alert"
+                      variant="dangerSoft"
+                      haptic="error"
+                      onPress={() => onEmergency(sym)}
+                      testID={`drawer-emergency-${i}`}
+                    />
+                  ))}
+                </View>
+                <AppText variant="eyebrow" color="textMuted">
+                  Something else
+                </AppText>
+                <View style={styles.list}>
+                  <OptionRow icon="heart" label="Sharp joint pain (4/10 or more)" onPress={() => setView('pain')} testID="drawer-pain" />
+                  <OptionRow icon="breath" label="I just need a break" onPress={() => setView('break')} testID="drawer-break" />
+                </View>
+                <Button label="Back to workout (stays paused)" variant="ghost" onPress={close} testID="drawer-close" />
               </>
             ) : null}
 
             {view === 'pain' ? (
               <>
-                <Text style={styles.section}>Which joint?</Text>
-                <View style={shared.chipRow}>
+                <AppText variant="subheading">Which joint?</AppText>
+                <View style={styles.chipRow}>
                   {JOINTS.map((j) => (
-                    <Pressable
+                    <Chip
                       key={j}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: joint === j }}
+                      role="radio"
+                      label={j.charAt(0).toUpperCase() + j.slice(1)}
+                      selected={joint === j}
                       onPress={() => setJoint(j)}
-                      style={[shared.chip, joint === j && shared.chipSelected]}
                       testID={`drawer-joint-${j}`}
-                    >
-                      <Text style={[shared.chipText, joint === j && shared.chipTextSelected]}>{j}</Text>
-                    </Pressable>
+                    />
                   ))}
                 </View>
-                <Text style={styles.section}>Pain level (0–10)</Text>
-                <View style={shared.chipRow}>
+                <AppText variant="subheading">How bad is it? (0–10)</AppText>
+                <View style={styles.chipRow}>
                   {PAIN_SCORES.map((n) => (
-                    <Pressable
+                    <Chip
                       key={n}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: score === n }}
+                      role="radio"
+                      label={String(n)}
+                      selected={score === n}
                       onPress={() => setScore(n)}
-                      style={[shared.chip, score === n && shared.chipSelected]}
                       testID={`drawer-score-${n}`}
-                    >
-                      <Text style={[shared.chipText, score === n && shared.chipTextSelected]}>{n}</Text>
-                    </Pressable>
+                      style={styles.scoreChip}
+                    />
                   ))}
                 </View>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => onPainSwap(joint, score)}
-                  style={styles.primary}
-                  testID="drawer-pain-swap"
-                >
-                  <Text style={styles.primaryText}>Swap to a safer exercise</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => onPainStop(joint, score)}
-                  style={styles.option}
-                  testID="drawer-pain-stop"
-                >
-                  <Text style={styles.optionText}>Stop for today (saves your work so far)</Text>
-                </Pressable>
-                <Pressable accessibilityRole="button" onPress={() => setView('menu')} style={styles.link} testID="drawer-back">
-                  <Text style={styles.linkText}>Back</Text>
-                </Pressable>
+                <Button label="Swap to a safer exercise" icon="swap" variant="indigo" size="lg" onPress={() => onPainSwap(joint, score)} testID="drawer-pain-swap" />
+                <Button label="Stop for today (saves your work so far)" variant="outline" onPress={() => onPainStop(joint, score)} testID="drawer-pain-stop" />
+                <Button label="Back" icon="chevronLeft" variant="ghost" onPress={() => setView('menu')} testID="drawer-back" />
               </>
             ) : null}
 
             {view === 'break' ? (
               <>
                 <View style={styles.breathBox} testID="drawer-breathing-cue">
-                  <Text style={styles.breathTitle}>Pursed-lip breathing</Text>
-                  <Text style={styles.breathText}>Inhale 3s · Exhale 5s</Text>
-                  <Text style={styles.lead}>Breathe in through your nose, then out slowly through pursed lips.</Text>
+                  <AppText variant="subheading" align="center">
+                    Pursed-lip breathing
+                  </AppText>
+                  <BreathingGuide />
+                  <AppText variant="label" align="center" style={{ color: t.colors.success }}>
+                    Inhale 3s · Exhale 5s
+                  </AppText>
+                  <AppText color="textMuted" align="center">
+                    Breathe in through your nose, then out slowly through pursed lips.
+                  </AppText>
                 </View>
-                <Pressable
-                  accessibilityRole="button"
+                <Button
+                  label="Resume when ready"
+                  icon="play"
+                  size="lg"
                   onPress={() => {
                     setView('menu');
                     onBreakResume();
                   }}
-                  style={styles.primary}
                   testID="drawer-break-resume"
-                >
-                  <Text style={styles.primaryText}>Resume when ready</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={onBreakEnd}
-                  style={styles.option}
-                  testID="drawer-break-end"
-                >
-                  <Text style={styles.optionText}>End session for today</Text>
-                </Pressable>
-                <Pressable accessibilityRole="button" onPress={() => setView('menu')} style={styles.link} testID="drawer-back">
-                  <Text style={styles.linkText}>Back</Text>
-                </Pressable>
+                />
+                <Button label="End session for today" variant="outline" onPress={onBreakEnd} testID="drawer-break-end" />
+                <Button label="Back" icon="chevronLeft" variant="ghost" onPress={() => setView('menu')} testID="drawer-back" />
               </>
             ) : null}
           </ScrollView>
@@ -187,60 +223,48 @@ export function SafetyDrawer({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'flex-end' },
-  sheet: {
-    maxHeight: '90%',
-    backgroundColor: COLORS.surface,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    width: '100%',
-    maxWidth: 680,
-    alignSelf: 'center',
-  },
-  content: { padding: 20, gap: 10 },
-  title: { fontSize: 22, fontWeight: '800', color: COLORS.text },
-  lead: { fontSize: 14, lineHeight: 20, color: COLORS.textSecondary },
-  section: { fontSize: 14, fontWeight: '700', color: COLORS.text, marginTop: 6 },
-  sectionRed: { fontSize: 14, fontWeight: '800', color: COLORS.emergencyRed, marginTop: 6 },
-  emergencyBtn: {
-    minHeight: 52,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: COLORS.emergencyRed,
-    backgroundColor: COLORS.emergencyBg,
-    justifyContent: 'center',
-  },
-  emergencyText: { fontSize: 16, fontWeight: '700', color: COLORS.emergencyText },
-  option: {
-    minHeight: 52,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    justifyContent: 'center',
-  },
-  optionText: { fontSize: 16, fontWeight: '600', color: COLORS.text },
-  primary: {
-    minHeight: 52,
-    borderRadius: 12,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryText: { fontSize: 16, fontWeight: '800', color: '#FFFFFF' },
-  link: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  linkText: { fontSize: 14, fontWeight: '600', color: COLORS.primary },
-  breathBox: {
-    padding: 16,
-    borderRadius: 12,
-    backgroundColor: COLORS.primarySoft,
-    borderWidth: 1,
-    borderColor: COLORS.primaryBorder,
-    gap: 4,
-  },
-  breathTitle: { fontSize: 14, fontWeight: '700', color: COLORS.primary },
-  breathText: { fontSize: 24, fontWeight: '800', color: COLORS.text },
+const guideStyles = StyleSheet.create({
+  wrap: { width: 170, height: 170, alignSelf: 'center', alignItems: 'center', justifyContent: 'center' },
+  circle: { position: 'absolute', width: 170, height: 170, borderRadius: 85, borderWidth: 3 },
+  label: { alignItems: 'center', justifyContent: 'center' },
 });
+
+const createStyles = (t: Theme) =>
+  StyleSheet.create({
+    backdrop: { flex: 1, backgroundColor: t.colors.backdrop, justifyContent: 'flex-end' },
+    sheet: {
+      maxHeight: '92%',
+      backgroundColor: t.colors.bg,
+      borderTopLeftRadius: t.radii.xxl,
+      borderTopRightRadius: t.radii.xxl,
+      width: '100%',
+      maxWidth: CONTENT_MAX_WIDTH,
+      alignSelf: 'center',
+    },
+    handle: {
+      width: 44,
+      height: 5,
+      borderRadius: 3,
+      backgroundColor: t.colors.borderStrong,
+      alignSelf: 'center',
+      marginTop: 10,
+    },
+    content: { padding: t.space.xl, gap: 12 },
+    list: { gap: 8 },
+    option: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      minHeight: 60,
+      paddingHorizontal: 12,
+      borderRadius: t.radii.lg,
+      backgroundColor: t.colors.surface,
+      borderWidth: 1.5,
+      borderColor: t.colors.border,
+    },
+    optionIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+    flex1: { flex: 1 },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    scoreChip: { minWidth: 48 },
+    breathBox: { gap: 10, padding: 16, borderRadius: t.radii.xl, backgroundColor: t.colors.surface },
+  });

@@ -1,21 +1,36 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ExerciseDetailModal } from '../src/components/ExerciseDetailModal';
-import { IntensitySparkline } from '../src/components/IntensitySparkline';
 import { MovementIllustration } from '../src/components/MovementIllustration';
 import { MuscleMapSvg } from '../src/components/MuscleMapSvg';
-import { COLORS } from '../src/components/onboarding/theme';
 import { listStations } from '../src/components/home/home-helpers';
-import { adaptationMessage, formatClock, intensityCue } from '../src/components/player/player-helpers';
-import { SafetyDrawer } from '../src/components/player/SafetyDrawer';
 import {
-  SessionFeedbackSheet,
-  type FeedbackSubmission,
-} from '../src/components/player/SessionFeedbackSheet';
+  PHASE_WORDS,
+  adaptationMessage,
+  blockProgress,
+  formatClock,
+  intensityCue,
+  repsText,
+  segmentElapsed01,
+  segmentKindWord,
+} from '../src/components/player/player-helpers';
+import { SafetyDrawer } from '../src/components/player/SafetyDrawer';
+import { SessionFeedbackSheet, type FeedbackSubmission } from '../src/components/player/SessionFeedbackSheet';
+import {
+  AppText,
+  Banner,
+  Button,
+  Card,
+  EffortHill,
+  FadeIn,
+  Icon,
+  ProgressRing,
+  Segmented,
+} from '../src/components/ui';
 import { getVariantById } from '../src/data/catalog';
-import type { Joint, ScheduledOccurrence, UserProfile, SafetyDecision } from '../src/domain/types';
+import type { Joint, SafetyDecision, ScheduledOccurrence, UserProfile } from '../src/domain/types';
 import {
   EXTEND_REST_SEC,
   buildSessionResult,
@@ -38,6 +53,7 @@ import {
 } from '../src/engine';
 import { intervalTransitionHaptic, sessionCompleteHaptic } from '../src/platform/haptics';
 import { useWorkoutStore } from '../src/state/workout-store';
+import { CONTENT_MAX_WIDTH, useTheme, useThemedStyles, type Theme } from '../src/theme';
 
 type Action =
   | { type: 'start' }
@@ -69,27 +85,21 @@ function reducer(state: PlayerState, action: Action): PlayerState {
 
 export default function PlayerScreen() {
   const router = useRouter();
+  const t = useTheme();
   const params = useLocalSearchParams<{ occurrenceId?: string }>();
   const { profile, safetyDecision, weekPlan } = useWorkoutStore();
   const occurrence = weekPlan?.occurrences.find((o) => o.id === params.occurrenceId);
 
   if (!occurrence || !profile || !safetyDecision) {
     return (
-      <SafeAreaView style={styles.center} edges={['top', 'bottom', 'left', 'right']}>
-        <Text style={styles.title}>Session not found</Text>
-        <Pressable accessibilityRole="button" onPress={() => router.replace('/')} style={styles.primary}>
-          <Text style={styles.primaryText}>Back to Home</Text>
-        </Pressable>
+      <SafeAreaView style={[styles.center, { backgroundColor: t.colors.bg }]} edges={['top', 'bottom', 'left', 'right']}>
+        <AppText variant="title">Session not found</AppText>
+        <Button label="Back to Today" icon="chevronLeft" onPress={() => router.replace('/')} />
       </SafeAreaView>
     );
   }
   return (
-    <PlayerSession
-      key={occurrence.id}
-      occurrence={occurrence}
-      profile={profile}
-      safetyDecision={safetyDecision}
-    />
+    <PlayerSession key={occurrence.id} occurrence={occurrence} profile={profile} safetyDecision={safetyDecision} />
   );
 }
 
@@ -99,13 +109,17 @@ interface PlayerSessionProps {
   safetyDecision: SafetyDecision;
 }
 
+type Visual = 'movement' | 'muscles';
+
 function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionProps) {
   const router = useRouter();
+  const t = useTheme();
+  const s = useThemedStyles(createStyles);
   const { appendSessionResult } = useWorkoutStore();
   const [state, dispatch] = useReducer(reducer, occurrence, createPlayerStateFromOccurrence);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [showMap, setShowMap] = useState(false);
+  const [visual, setVisual] = useState<Visual>('movement');
   const [notice, setNotice] = useState<string | undefined>();
   const [pain, setPain] = useState<{ joint: Joint; score: number } | undefined>();
   const [working, setWorking] = useState<ScheduledOccurrence>(occurrence);
@@ -135,7 +149,11 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
   }, [state.status]);
 
   const zones = useMemo(() => timelineZones(state.segments, 28), [state.segments]);
+  const blocks = useMemo(() => blockProgress(state.segments, state.index), [state.segments, state.index]);
   const variant = segment?.variantId ? getVariantById(segment.variantId) : undefined;
+  const nextVariant = upcoming?.variantId ? getVariantById(upcoming.variantId) : undefined;
+  const remainingTotalSec =
+    state.remainingSec + state.segments.slice(state.index + 1).reduce((sum, seg) => sum + seg.durationSec, 0);
 
   const openDrawer = () => {
     dispatch({ type: 'pause', reason: 'safety_drawer' });
@@ -143,8 +161,8 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
   };
 
   const saveResult = useCallback(
-    async (s: PlayerState, submission: FeedbackSubmission | null, route?: 'emergency') => {
-      const result = buildSessionResult(s, {
+    async (st: PlayerState, submission: FeedbackSubmission | null, route?: 'emergency') => {
+      const result = buildSessionResult(st, {
         occurrenceId: occurrence.id,
         completedAt: new Date().toISOString(),
         feedbackEffort: submission?.effort ?? 'too_hard',
@@ -201,10 +219,11 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
 
   if (ended) {
     return (
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']}>
+      <SafeAreaView style={s.safe} edges={['top', 'bottom', 'left', 'right']}>
         <SessionFeedbackSheet
           partial={state.status === 'stopped'}
           completionPct={completionPct(state)}
+          activeMinutes={Math.round((state.activeModerateSec + state.activeVigorousSec) / 60)}
           initialPain={pain}
           onSubmit={(submission) => saveResult(state, submission)}
           onDone={() => router.replace('/')}
@@ -215,139 +234,192 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
 
   const isRest = segment?.kind === 'rest';
   const paused = state.status === 'paused';
+  const ready = state.status === 'ready';
+  const reps = segment ? repsText(segment) : undefined;
+  const currentBlock = blocks.indexOf('current') + 1;
+  let eyebrow = '';
+  if (segment) eyebrow = `${PHASE_WORDS[segment.phase]} · ${segmentKindWord(segment.kind)}`;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']}>
-      <ScrollView contentContainerStyle={styles.content} testID="player-screen">
-        <IntensitySparkline zones={zones} progress={playerProgress01(state)} width={300} compact testID="player-sparkline" />
+    <SafeAreaView style={s.safe} edges={['top', 'bottom', 'left', 'right']}>
+      <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false} testID="player-screen">
+        <View style={s.topRow}>
+          <AppText variant="caption" color="textMuted">
+            {blocks.length > 0 ? `Part ${Math.max(1, currentBlock)} of ${blocks.length}` : ''}
+          </AppText>
+          <AppText variant="caption" color="textMuted">
+            {`${Math.max(1, Math.ceil(remainingTotalSec / 60))} min left`}
+          </AppText>
+        </View>
+        <EffortHill zones={zones} progress={playerProgress01(state)} height={44} showLabels={false} testID="player-sparkline" />
 
-        <Text style={styles.kind} testID="player-kind">
-          {segment ? `${segment.phase.toUpperCase()} · ${segment.kind.replace('_', ' ').toUpperCase()}` : ''}
-        </Text>
-        <Text style={styles.label} accessibilityRole="header" testID="player-label">
-          {segment?.label ?? ''}
-        </Text>
-        <Text
-          style={styles.clock}
-          accessibilityLiveRegion="none"
-          accessibilityLabel={`${state.remainingSec} seconds remaining`}
-          testID="player-clock"
-        >
-          {formatClock(state.remainingSec)}
-        </Text>
-        {segment?.targetReps || segment?.targetRepRange ? (
-          <Text style={styles.reps} testID="player-reps">
-            {segment.targetReps
-              ? `Target: ${segment.targetReps} reps`
-              : `Target: ${segment.targetRepRange?.[0]}–${segment.targetRepRange?.[1]} reps`}
-            {segment.perSide ? ' per side' : ''}
-          </Text>
-        ) : null}
+        <FadeIn key={`${state.index}-${segment?.label ?? ''}`} offset={10} style={s.heading}>
+          <AppText variant="eyebrow" color="primary" testID="player-kind">
+            {eyebrow}
+          </AppText>
+          <AppText variant="title" accessibilityRole="header" testID="player-label" numberOfLines={2}>
+            {segment?.label ?? ''}
+          </AppText>
+        </FadeIn>
+
+        <View style={s.timerRow}>
+          <ProgressRing
+            progress={segment ? segmentElapsed01(segment.durationSec, state.remainingSec) : 0}
+            size={132}
+            stroke={13}
+            color={isRest ? t.colors.successStrong : t.colors.accent}
+            fill={t.colors.surface}
+            durationMs={950}
+          >
+            <AppText
+              variant="title"
+              style={s.clock}
+              accessibilityLiveRegion="none"
+              accessibilityLabel={`${state.remainingSec} seconds remaining`}
+              testID="player-clock"
+            >
+              {formatClock(state.remainingSec)}
+            </AppText>
+          </ProgressRing>
+          <View style={s.timerInfo}>
+            {segment && segment.totalRounds > 1 ? (
+              <AppText variant="eyebrow" color="textMuted">{`Round ${segment.roundIndex} of ${segment.totalRounds}`}</AppText>
+            ) : null}
+            {reps ? (
+              <AppText variant="heading" testID="player-reps">
+                {`Target: ${reps}`}
+              </AppText>
+            ) : null}
+            {segment?.tempo ? <AppText variant="small" color="textMuted">{`Tempo ${segment.tempo}`}</AppText> : null}
+            {upcoming ? (
+              <AppText variant="small" color="textMuted" numberOfLines={2}>{`Next: ${upcoming.label}`}</AppText>
+            ) : (
+              <AppText variant="small" color="textMuted">
+                Last one — finish strong!
+              </AppText>
+            )}
+          </View>
+        </View>
+
         {segment ? (
-          <Text style={styles.cue} testID="player-cue">
-            {intensityCue(segment.intensityTarget, profile.intensityDisplay)}
-          </Text>
-        ) : null}
-        {upcoming ? <Text style={styles.next}>Next: {upcoming.label}</Text> : null}
-
-        {state.status === 'ready' ? (
-          <Pressable accessibilityRole="button" onPress={() => dispatch({ type: 'start' })} style={styles.primary} testID="player-start">
-            <Text style={styles.primaryText}>Start</Text>
-          </Pressable>
+          <Banner tone="success" icon="chat" testID="player-cue">
+            <AppText variant="bodyStrong" style={{ color: t.colors.success }}>
+              {intensityCue(segment.intensityTarget, profile.intensityDisplay)}
+            </AppText>
+          </Banner>
         ) : null}
 
         {paused ? (
-          <View style={styles.pausedBox} testID="player-paused">
-            <Text style={styles.pausedTitle}>
-              {state.wasUnexpectedPause ? 'Paused — we lost track of time' : 'Paused'}
-            </Text>
-            <Text style={styles.next}>The next interval will not start until you tap Resume.</Text>
-            {notice ? <Text style={styles.next}>{notice}</Text> : null}
-          </View>
+          <Banner
+            tone="warning"
+            icon="pause"
+            title={state.wasUnexpectedPause ? 'Paused — we lost track of time' : 'Paused'}
+            lines={['The next interval will not start until you tap Resume.', ...(notice ? [notice] : [])]}
+            testID="player-paused"
+            live
+          />
+        ) : null}
+        {variant ? (
+          <Card style={s.visualCard}>
+            <View style={s.visualTop}>
+              <View style={s.flex1}>
+                <Segmented<Visual>
+                  accessibilityLabel="Show movement or muscles"
+                  value={visual}
+                  onChange={setVisual}
+                  options={[
+                    { id: 'movement', label: 'Movement', testID: 'player-toggle-illustration' },
+                    { id: 'muscles', label: 'Muscles', testID: 'player-toggle-muscles' },
+                  ]}
+                />
+              </View>
+              <Button label="How-to" icon="info" variant="secondary" size="sm" onPress={() => setDetailOpen(true)} testID="player-details" />
+            </View>
+            {visual === 'muscles' ? (
+              <View style={s.center}>
+                <MuscleMapSvg roles={variant.muscleRoles} mode="detail" width={230} />
+              </View>
+            ) : (
+              <MovementIllustration assetSetId={variant.assetSetId} width={170} compact showPlayToggle />
+            )}
+          </Card>
         ) : null}
 
-        {variant ? (
-          <View style={styles.visual}>
-            <View style={styles.toggleRow}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected: !showMap }}
-                onPress={() => setShowMap(false)}
-                style={[styles.toggle, !showMap && styles.toggleOn]}
-                testID="player-toggle-illustration"
-              >
-                <Text style={[styles.toggleText, !showMap && styles.toggleTextOn]}>Movement</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected: showMap }}
-                onPress={() => setShowMap(true)}
-                style={[styles.toggle, showMap && styles.toggleOn]}
-                testID="player-toggle-muscles"
-              >
-                <Text style={[styles.toggleText, showMap && styles.toggleTextOn]}>Muscles</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setDetailOpen(true)}
-                style={styles.toggle}
-                testID="player-details"
-              >
-                <Text style={styles.toggleText}>Details</Text>
-              </Pressable>
-            </View>
-            {showMap ? (
-              <MuscleMapSvg roles={variant.muscleRoles} mode="detail" width={240} />
-            ) : (
-              <MovementIllustration assetSetId={variant.assetSetId} width={260} />
-            )}
-          </View>
+        {!variant && isRest ? (
+          <Card tone="muted" style={s.restCard}>
+            <Icon name="breath" size={30} color={t.colors.primary} />
+            <AppText variant="subheading" align="center">
+              Shake it out and breathe easy
+            </AppText>
+            {nextVariant ? (
+              <AppText color="textMuted" align="center">{`Coming up: ${nextVariant.name}`}</AppText>
+            ) : null}
+          </Card>
         ) : null}
       </ScrollView>
 
-      <View style={styles.bar}>
-        {running && isRest ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => dispatch({ type: 'extend' })}
-            style={styles.barBtn}
-            testID="player-extend-rest"
-          >
-            <Text style={styles.barBtnText}>+{EXTEND_REST_SEC}s Rest</Text>
-          </Pressable>
-        ) : null}
-        {running ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => dispatch({ type: 'pause', reason: 'user' })}
-            style={styles.barBtn}
-            testID="player-pause"
-          >
-            <Text style={styles.barBtnText}>Pause</Text>
-          </Pressable>
-        ) : null}
-        {paused ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              setNotice(undefined);
-              dispatch({ type: 'resume' });
-            }}
-            style={[styles.barBtn, styles.resumeBtn]}
-            testID="player-resume"
-          >
-            <Text style={[styles.barBtnText, styles.resumeText]}>Resume</Text>
-          </Pressable>
-        ) : null}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Stop. Not feeling well"
-          onPress={openDrawer}
-          style={styles.stop}
-          testID="player-stop"
-        >
-          <Text style={styles.stopText}>Stop / Not feeling well</Text>
-        </Pressable>
+      <View style={s.bar}>
+        <View style={s.barInner}>
+          {ready ? (
+            <Button
+              label="Start"
+              icon="play"
+              size="lg"
+              haptic="medium"
+              onPress={() => dispatch({ type: 'start' })}
+              testID="player-start"
+              style={s.grow}
+            />
+          ) : null}
+          {running && isRest ? (
+            <Button
+              label={`+${EXTEND_REST_SEC}s`}
+              icon="plus"
+              variant="secondary"
+              size="lg"
+              accessibilityLabel={`Add ${EXTEND_REST_SEC} seconds of rest`}
+              onPress={() => dispatch({ type: 'extend' })}
+              testID="player-extend-rest"
+            />
+          ) : null}
+          {running ? (
+            <Button
+              label="Pause"
+              icon="pause"
+              variant="primary"
+              size="lg"
+              onPress={() => dispatch({ type: 'pause', reason: 'user' })}
+              testID="player-pause"
+              style={s.grow}
+            />
+          ) : null}
+          {paused ? (
+            <Button
+              label="Resume"
+              icon="play"
+              variant="primary"
+              size="lg"
+              haptic="medium"
+              onPress={() => {
+                setNotice(undefined);
+                dispatch({ type: 'resume' });
+              }}
+              testID="player-resume"
+              style={s.grow}
+            />
+          ) : null}
+          <Button
+            label="Stop · not feeling well"
+            icon="heart"
+            variant="danger"
+            size="lg"
+            haptic="warning"
+            accessibilityLabel="Stop. Not feeling well"
+            onPress={openDrawer}
+            testID="player-stop"
+            style={s.grow}
+          />
+        </View>
       </View>
 
       <SafetyDrawer
@@ -362,91 +434,51 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
         }}
         onBreakEnd={() => handleStop('break')}
       />
-      <ExerciseDetailModal
-        variantId={segment?.variantId ?? null}
-        visible={detailOpen}
-        onClose={() => setDetailOpen(false)}
-      />
+      <ExerciseDetailModal variantId={segment?.variantId ?? null} visible={detailOpen} onClose={() => setDetailOpen(false)} />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bg },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24, backgroundColor: COLORS.bg },
-  content: { padding: 20, gap: 10, alignItems: 'center', maxWidth: 680, width: '100%', alignSelf: 'center' },
-  title: { fontSize: 22, fontWeight: '800', color: COLORS.text },
-  kind: { fontSize: 12, fontWeight: '800', letterSpacing: 0.8, color: COLORS.primaryBorder },
-  label: { fontSize: 24, fontWeight: '800', color: COLORS.text, textAlign: 'center' },
-  clock: { fontSize: 72, fontWeight: '800', color: COLORS.text, fontVariant: ['tabular-nums'] },
-  reps: { fontSize: 20, fontWeight: '700', color: COLORS.text },
-  cue: { fontSize: 17, fontWeight: '600', color: COLORS.primary, textAlign: 'center' },
-  next: { fontSize: 14, color: COLORS.textSecondary, textAlign: 'center' },
-  primary: {
-    minHeight: 56,
-    minWidth: 200,
-    paddingHorizontal: 24,
-    borderRadius: 14,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryText: { fontSize: 18, fontWeight: '800', color: '#FFFFFF' },
-  pausedBox: {
-    alignSelf: 'stretch',
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.warningBorder,
-    backgroundColor: COLORS.warningBg,
-    gap: 4,
-    alignItems: 'center',
-  },
-  pausedTitle: { fontSize: 16, fontWeight: '800', color: COLORS.warningText },
-  visual: { alignItems: 'center', gap: 10, marginTop: 8 },
-  toggleRow: { flexDirection: 'row', gap: 8 },
-  toggle: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    justifyContent: 'center',
-  },
-  toggleOn: { borderColor: COLORS.primaryBorder, backgroundColor: COLORS.primarySoft },
-  toggleText: { fontSize: 14, fontWeight: '600', color: COLORS.text },
-  toggleTextOn: { color: COLORS.primary },
-  bar: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    padding: 12,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderSubtle,
-    backgroundColor: COLORS.surface,
-  },
-  barBtn: {
-    minHeight: 52,
-    flexGrow: 1,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  barBtnText: { fontSize: 16, fontWeight: '700', color: COLORS.text },
-  resumeBtn: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  resumeText: { color: '#FFFFFF' },
-  stop: {
-    minHeight: 52,
-    flexGrow: 2,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    backgroundColor: '#DC2626',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stopText: { fontSize: 16, fontWeight: '800', color: '#FFFFFF' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
 });
+
+const createStyles = (t: Theme) =>
+  StyleSheet.create({
+    safe: { flex: 1, backgroundColor: t.colors.bg },
+    body: {
+      paddingBottom: t.space.lg,
+      paddingHorizontal: t.space.xl,
+      paddingTop: t.space.md,
+      gap: 12,
+      maxWidth: CONTENT_MAX_WIDTH,
+      width: '100%',
+      alignSelf: 'center',
+    },
+    topRow: { flexDirection: 'row', justifyContent: 'space-between' },
+    heading: { gap: 2 },
+    visualCard: { gap: 10, padding: 12, flexShrink: 1 },
+    visualTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    flex1: { flex: 1 },
+    center: { alignItems: 'center' },
+    restCard: { alignItems: 'center', paddingVertical: 24, gap: 8 },
+    timerRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+    clock: { fontVariant: ['tabular-nums'] },
+    timerInfo: { flex: 1, gap: 4 },
+    bar: {
+      backgroundColor: t.colors.surface,
+      borderTopLeftRadius: t.radii.xxl,
+      borderTopRightRadius: t.radii.xxl,
+      boxShadow: `0px -6px 20px ${t.colors.shadow}`,
+    },
+    barInner: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 10,
+      padding: 14,
+      maxWidth: CONTENT_MAX_WIDTH,
+      width: '100%',
+      alignSelf: 'center',
+    },
+    grow: { flexGrow: 1, flexBasis: 140 },
+  });
