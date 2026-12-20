@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Workout",
+    "slug": "workout",
+    "version": "0.1.0",
+    "scheme": "workout",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.workout.app"
+    },
+    "android": {
+      "package": "com.workout.app"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
