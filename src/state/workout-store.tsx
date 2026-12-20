@@ -44,6 +44,7 @@ export interface WorkoutStoreValue {
   sessionResults: SessionResult[];
   bootstrapRoute: BootstrapRoute;
   updateOccurrence: (occurrence: ScheduledOccurrence) => Promise<void>;
+  updateWeekPlan: (nextPlan: WeekPlan) => Promise<void>;
   appendSessionResult: (result: SessionResult) => Promise<PostSessionRecommendation | null>;
   completeOnboarding: (
     profile: UserProfile,
@@ -83,6 +84,8 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [safetyDecision, setSafetyDecision] = useState<SafetyDecision | null>(null);
   const [weekPlan, setWeekPlan] = useState<WeekPlan | null>(null);
+  const weekPlanRef = useRef<WeekPlan | null>(null);
+  weekPlanRef.current = weekPlan;
   const [sessionResults, setSessionResults] = useState<SessionResult[]>([]);
   const lastTriageAnswersRef = useRef<SafetyTriageAnswers>({});
 
@@ -113,20 +116,29 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
     void loadFromStorage();
   }, [loadFromStorage]);
 
-  const updateOccurrence = useCallback(
-    async (occurrence: ScheduledOccurrence) => {
-      const repo = repoRef.current;
-      await repo.upsertOccurrence(occurrence);
-      if (!weekPlan) return;
-      const next: WeekPlan = {
-        ...weekPlan,
-        occurrences: weekPlan.occurrences.map((o) => (o.id === occurrence.id ? occurrence : o)),
-      };
-      await repo.saveWeekPlan(next);
-      setWeekPlan(next);
-    },
-    [weekPlan],
-  );
+  const updateOccurrence = useCallback(async (occurrence: ScheduledOccurrence) => {
+    const repo = repoRef.current;
+    await repo.upsertOccurrence(occurrence);
+    const current = weekPlanRef.current;
+    if (!current) return;
+    const next: WeekPlan = {
+      ...current,
+      occurrences: current.occurrences.map((o) => (o.id === occurrence.id ? occurrence : o)),
+    };
+    weekPlanRef.current = next;
+    await repo.saveWeekPlan(next);
+    setWeekPlan(next);
+  }, []);
+
+  const updateWeekPlan = useCallback(async (nextPlan: WeekPlan) => {
+    const repo = repoRef.current;
+    weekPlanRef.current = nextPlan;
+    await repo.saveWeekPlan(nextPlan);
+    for (const occ of nextPlan.occurrences) {
+      await repo.upsertOccurrence(occ);
+    }
+    setWeekPlan(nextPlan);
+  }, []);
 
   const appendSessionResult = useCallback(
     async (result: SessionResult): Promise<PostSessionRecommendation | null> => {
@@ -248,6 +260,7 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       sessionResults,
       bootstrapRoute,
       updateOccurrence,
+      updateWeekPlan,
       appendSessionResult,
       completeOnboarding,
       recordSafetyDecision,
@@ -260,6 +273,7 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       appendSessionResult,
       sessionResults,
       updateOccurrence,
+      updateWeekPlan,
       acknowledgeClinicianClearance,
       bootstrapRoute,
       completeOnboarding,

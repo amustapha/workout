@@ -7,10 +7,14 @@ export interface QuietHours {
 }
 
 export interface SnackSlotOptions {
-  /** Earliest / latest local minute-of-day reminders may fire. */
+  /** Earliest / latest local minute-of-day reminders may fire (used when `anchors` is omitted). */
   windowStartLocal: string;
   windowEndLocal: string;
   count: number;
+  /** Optional explicit 'HH:MM' anchor times; when provided, replaces even-spread computation. */
+  anchors?: readonly string[];
+  /** Optional explicit anchors (e.g. Z1 evening mobility) exempt from vigorous bedtime suppression. */
+  exemptFromBedtimeBuffer?: readonly string[];
   quiet?: QuietHours;
   /** When set, reminders are suppressed from (bedtime - bufferMin) until quiet end / 06:00. */
   bedtimeLocal?: string;
@@ -44,8 +48,29 @@ export function isSuppressedByBedtime(hhmm: string, bedtimeLocal: string, buffer
   return inRange(toMinutes(hhmm), start, wake);
 }
 
-/** Evenly spreads `count` reminders across the window, dropping any in quiet/bedtime periods. */
+/** Computes reminder slots from explicit `anchors` (if provided) or evenly across the window, dropping any in quiet/bedtime periods. */
 export function computeSnackReminderSlots(options: SnackSlotOptions): string[] {
+  const exempt = new Set(options.exemptFromBedtimeBuffer ?? []);
+
+  if (options.anchors !== undefined) {
+    const uniqueSorted = Array.from(new Set(options.anchors)).sort(
+      (a, b) => toMinutes(a) - toMinutes(b),
+    );
+    const slots: string[] = [];
+    for (const slot of uniqueSorted) {
+      if (options.quiet && isWithinQuietHours(slot, options.quiet)) continue;
+      if (
+        options.bedtimeLocal &&
+        !exempt.has(slot) &&
+        isSuppressedByBedtime(slot, options.bedtimeLocal, options.bedtimeBufferMin)
+      ) {
+        continue;
+      }
+      slots.push(slot);
+    }
+    return slots;
+  }
+
   const start = toMinutes(options.windowStartLocal);
   const end = toMinutes(options.windowEndLocal);
   if (options.count <= 0 || end <= start) return [];
@@ -54,7 +79,11 @@ export function computeSnackReminderSlots(options: SnackSlotOptions): string[] {
   for (let i = 1; i <= options.count; i += 1) {
     const slot = formatMinutes(start + step * i);
     if (options.quiet && isWithinQuietHours(slot, options.quiet)) continue;
-    if (options.bedtimeLocal && isSuppressedByBedtime(slot, options.bedtimeLocal, options.bedtimeBufferMin)) {
+    if (
+      options.bedtimeLocal &&
+      !exempt.has(slot) &&
+      isSuppressedByBedtime(slot, options.bedtimeLocal, options.bedtimeBufferMin)
+    ) {
       continue;
     }
     slots.push(slot);

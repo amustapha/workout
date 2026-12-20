@@ -195,7 +195,17 @@ export function HomeContent({
 
         {weekPlan ? (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>This week</Text>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionTitle}>This week</Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push('/customize')}
+                style={styles.customizeBtn}
+                testID="home-customize-plan-btn"
+              >
+                <Text style={styles.customizeBtnText}>Customize Plan</Text>
+              </Pressable>
+            </View>
             <WeekStrip
               dates={weekDates}
               byDate={byDate}
@@ -292,7 +302,19 @@ const styles = StyleSheet.create({
   },
   cardTitle: { fontSize: 18, fontWeight: '700', color: COLORS.text },
   section: { gap: 8 },
+  sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   sectionTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text },
+  customizeBtn: {
+    minHeight: 38,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: COLORS.primaryBorder,
+    backgroundColor: COLORS.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  customizeBtnText: { fontSize: 13, fontWeight: '700', color: COLORS.primary },
   guidanceCard: {
     padding: 14,
     borderRadius: 12,
