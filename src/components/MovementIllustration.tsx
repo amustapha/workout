@@ -1,10 +1,8 @@
-import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { MOVEMENT_VARIANTS } from '../data/exercises';
 import {
-  FRAME_KEYS,
-  FRAME_LABELS,
   ILLUSTRATION_GROUND_Y,
   ILLUSTRATION_VIEWBOX,
   getFrameCaption,
@@ -14,10 +12,19 @@ import {
   type Pt,
   type Shape,
 } from '../data/illustration-poses';
+import {
+  getCycleDurationMs,
+  getKeyframeProgress,
+  getReducedMotionStops,
+  interpolatePoseCycle,
+  wrapProgress,
+  type InterpolatedPoseFrame,
+} from '../data/pose-interpolation';
+import type { MovementVariant } from '../domain/types';
 import { useReducedMotion, useTheme, useThemedStyles, type Theme } from '../theme';
 import { AppText } from './ui/AppText';
-import { Chip } from './ui/Chip';
 import { IconButton } from './ui/Bits';
+import { Chip } from './ui/Chip';
 
 // Figures are always drawn on a light "plate" so line art reads the same in light and dark themes.
 const INK = '#1F2937';
@@ -25,7 +32,13 @@ const FAR = '#9CA3AF';
 const PROP = '#6B7280';
 const MISTAKE = '#92400E';
 const ACCENT = '#1765A3';
-const PLAY_ORDER: readonly FrameKey[] = ['setup', 'peak', 'finish'];
+const BREATH_RING = '#0D9488';
+
+function movementCueFor(variant: MovementVariant, isIsometric: boolean, showMistake: boolean): string {
+  if (showMistake) return getFrameCaption(variant, 'mistake');
+  if (isIsometric) return variant.instructions.breathing;
+  return variant.instructions.steps[0] ?? variant.instructions.setup[0] ?? variant.name;
+}
 
 function arrowPath(a: Arrow): string {
   const [x1, y1] = a.from;
@@ -54,30 +67,61 @@ function Seg({ a, b, color, w = 3.2 }: { a: Pt; b: Pt; color: string; w?: number
 export interface PoseFigureProps {
   assetSetId: string;
   frameKey?: FrameKey;
+  /** Optional continuously interpolated frame; takes precedence over `frameKey`. */
+  interpolated?: InterpolatedPoseFrame;
   width: number;
-  /** Thumbnail mode: no cue arrows, landmark ring or mistake badge. */
+  /** Thumbnail mode: no cue arrows, landmark ring, breathing cue, or mistake badge. */
   minimal?: boolean;
 }
 
-/** The stick-figure drawing for one frame of a movement. */
-export function PoseFigure({ assetSetId, frameKey = 'peak', width, minimal = false }: PoseFigureProps) {
+/** The stick-figure drawing for a static keyframe or continuously interpolated pose. */
+export function PoseFigure({ assetSetId, frameKey = 'peak', interpolated, width, minimal = false }: PoseFigureProps) {
   const pose = getIllustrationPose(assetSetId);
   if (!pose) return null;
-  const frame = pose.frames[frameKey];
-  const j = frame.joints;
-  const mistake = frameKey === 'mistake' && !minimal;
+
+  const staticFrame = pose.frames[frameKey];
+  const j = interpolated ? interpolated.joints : staticFrame.joints;
+  const dynamicShapes = interpolated ? interpolated.shapes : staticFrame.shapes;
+  const arrows = interpolated ? interpolated.arrows : staticFrame.arrows;
+  const breathingCue = !minimal && interpolated ? interpolated.breathingCue : undefined;
+
+  const mistake = !interpolated && frameKey === 'mistake' && !minimal;
   const ink = mistake ? MISTAKE : INK;
   const vb = ILLUSTRATION_VIEWBOX;
+
   return (
     <Svg width={width} height={(width * vb.height) / vb.width} viewBox={`${vb.x} ${vb.y} ${vb.width} ${vb.height}`}>
       <Line x1={0} y1={ILLUSTRATION_GROUND_Y} x2={100} y2={ILLUSTRATION_GROUND_Y} stroke={FAR} strokeWidth={0.8} />
-      {pose.props.map((s, i) => <ShapeEl key={`p${i}`} s={s} />)}
-      {frame.shapes.map((s, i) => <ShapeEl key={`f${i}`} s={s} />)}
+      {pose.props.map((s, i) => (
+        <ShapeEl key={`p${i}`} s={s} />
+      ))}
+      {dynamicShapes.map((s, i) => (
+        <ShapeEl key={`f${i}`} s={s} />
+      ))}
       {pose.band ? (
         <G>
           <Circle cx={pose.band[0]} cy={pose.band[1]} r={1.8} fill={ACCENT} />
-          <Line x1={pose.band[0]} y1={pose.band[1]} x2={j.wrist[0]} y2={j.wrist[1]} stroke={ACCENT} strokeWidth={1.2} strokeDasharray="2 1.5" />
+          <Line
+            x1={pose.band[0]}
+            y1={pose.band[1]}
+            x2={j.wrist[0]}
+            y2={j.wrist[1]}
+            stroke={ACCENT}
+            strokeWidth={1.2}
+            strokeDasharray="2 1.5"
+          />
         </G>
+      ) : null}
+      {breathingCue ? (
+        <Circle
+          cx={breathingCue.cx}
+          cy={breathingCue.cy}
+          r={breathingCue.radius}
+          fill="none"
+          stroke={BREATH_RING}
+          strokeOpacity={breathingCue.opacity}
+          strokeWidth={1.4}
+        />
       ) : null}
       {j.knee2 && j.ankle2 ? (
         <G>
@@ -97,14 +141,22 @@ export function PoseFigure({ assetSetId, frameKey = 'peak', width, minimal = fal
       <Seg a={j.shoulder} b={j.elbow} color={ink} w={2.8} />
       <Seg a={j.elbow} b={j.wrist} color={ink} w={2.8} />
       <Circle cx={j.head[0]} cy={j.head[1]} r={5.5} fill="#FFFFFF" stroke={ink} strokeWidth={2.4} />
-      {pose.held && <Rect x={j.wrist[0] - 3.5} y={j.wrist[1] - 2} width={7} height={4} rx={1} fill="#374151" />}
+      {pose.held ? <Rect x={j.wrist[0] - 3.5} y={j.wrist[1] - 2} width={7} height={4} rx={1} fill="#374151" /> : null}
       {minimal ? null : (
         <Circle cx={pose.landmark.x} cy={pose.landmark.y} r={3.4} fill="none" stroke={ACCENT} strokeWidth={1.2} />
       )}
       {minimal
         ? null
-        : frame.arrows.map((a, i) => (
-            <Path key={`a${i}`} d={arrowPath(a)} fill="none" stroke={ACCENT} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+        : arrows.map((a, i) => (
+            <Path
+              key={`a${i}`}
+              d={arrowPath(a)}
+              fill="none"
+              stroke={ACCENT}
+              strokeWidth={1.8}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           ))}
       {mistake ? (
         <G>
@@ -134,7 +186,7 @@ export interface MovementIllustrationProps {
   /** Overrides the OS reduce-motion setting (mainly for tests). */
   reducedMotion?: boolean;
   showPlayToggle?: boolean;
-  /** Hide the frame tabs and caption (compact player card). */
+  /** Hide extra badges, mistake toggle, and caption (compact player card). */
   compact?: boolean;
   testID?: string;
 }
@@ -151,23 +203,50 @@ export function MovementIllustration({
   const t = useTheme();
   const styles = useThemedStyles(createStyles);
   const pose = getIllustrationPose(assetSetId);
-  const variant = MOVEMENT_VARIANTS.find((v) => v.assetSetId === assetSetId);
-  const [frameKey, setFrameKey] = useState<FrameKey>(initialFrame);
-  const [playing, setPlaying] = useState(true);
+  const variant = useMemo(() => MOVEMENT_VARIANTS.find((v) => v.assetSetId === assetSetId), [assetSetId]);
   const reduced = useReducedMotion(reducedMotion);
-  const canPlay = showPlayToggle && !reduced;
+
+  const initialProgress = pose ? getKeyframeProgress(pose, initialFrame) : 0;
+  const [progress, setProgress] = useState<number>(initialProgress);
+  const [showMistake, setShowMistake] = useState<boolean>(initialFrame === 'mistake');
+  const [playing, setPlaying] = useState<boolean>(() => !reduced && initialFrame !== 'mistake');
+  const lastTimeRef = useRef<number | null>(null);
+
+  const cycleDurationMs = variant ? getCycleDurationMs(variant) : 2800;
+  const canAutoPlay = showPlayToggle && !reduced;
+  const shouldAnimate = playing && canAutoPlay && !showMistake;
 
   useEffect(() => {
-    if (!playing || !canPlay) return undefined;
-    const id = setInterval(() => {
-      setFrameKey((k) => PLAY_ORDER[(PLAY_ORDER.indexOf(k) + 1) % PLAY_ORDER.length] ?? 'setup');
-    }, 1300);
-    return () => clearInterval(id);
-  }, [playing, canPlay]);
+    setProgress(initialProgress);
+    setShowMistake(initialFrame === 'mistake');
+    lastTimeRef.current = null;
+  }, [assetSetId, initialFrame, initialProgress]);
 
   useEffect(() => {
     if (reduced) setPlaying(false);
   }, [reduced]);
+
+  useEffect(() => {
+    if (!shouldAnimate) {
+      lastTimeRef.current = null;
+      return undefined;
+    }
+    let rafId = 0;
+    const tick = (now: number) => {
+      const prev = lastTimeRef.current;
+      lastTimeRef.current = now;
+      if (prev !== null) {
+        const dt = Math.min(Math.max(now - prev, 0), 100);
+        setProgress((p) => wrapProgress(p + dt / cycleDurationMs));
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+      lastTimeRef.current = null;
+    };
+  }, [shouldAnimate, cycleDurationMs]);
 
   if (!pose || !variant) {
     return (
@@ -177,85 +256,159 @@ export function MovementIllustration({
     );
   }
 
-  const caption = getFrameCaption(variant, frameKey);
-  const step = (d: 1 | -1) => {
-    setPlaying(false);
-    setFrameKey((k) => FRAME_KEYS[(FRAME_KEYS.indexOf(k) + d + FRAME_KEYS.length) % FRAME_KEYS.length] ?? 'setup');
+  const interpolated = interpolatePoseCycle(pose, progress);
+  const reducedStops = getReducedMotionStops(pose);
+  const activePhaseLabel = showMistake ? '✕ Common Mistake' : interpolated.phaseLabel;
+  const cueText = movementCueFor(variant, interpolated.isIsometric, showMistake);
+  const progressPct = Math.round(progress * 100);
+
+  const handlePlayToggle = () => {
+    if (showMistake) {
+      setShowMistake(false);
+      setPlaying(true);
+      return;
+    }
+    setPlaying((p) => !p);
   };
+
+  const handleStep = (delta: number) => {
+    setPlaying(false);
+    setShowMistake(false);
+    setProgress((p) => wrapProgress(p + delta));
+  };
+
+  const figureA11yLabel = showMistake
+    ? `${variant.name}. Common mistake comparison, ${pose.camera} view, ${pose.posture} posture. ${cueText}`
+    : `${variant.name}. ${interpolated.phaseLabel} phase, ${pose.camera} view, ${pose.posture} posture. ${cueText}`;
+
+  const playIcon = playing && !showMistake ? 'pause' : 'play';
+  const playLabel = playing && !showMistake ? 'Pause animation' : 'Play animation';
 
   return (
     <View style={styles.wrap} testID={testID ?? 'movement-illustration'}>
       <View style={styles.plate}>
-        {compact ? null : (
-          <View style={styles.badges}>
-            <AppText variant="caption" style={styles.badge} testID="illustration-camera">
-              {pose.camera === 'side' ? 'Side view' : 'Front view'}
-            </AppText>
-            <AppText variant="caption" style={styles.badge}>
-              {`${pose.posture[0]?.toUpperCase()}${pose.posture.slice(1)}`}
-            </AppText>
+        <View style={styles.topRow}>
+          {compact ? null : (
+            <View style={styles.badges}>
+              <AppText variant="caption" style={styles.badge} testID="illustration-camera">
+                {pose.camera === 'side' ? 'Side view' : 'Front view'}
+              </AppText>
+              <AppText variant="caption" style={styles.badge}>
+                {`${pose.posture[0]?.toUpperCase()}${pose.posture.slice(1)}`}
+              </AppText>
+            </View>
+          )}
+          <AppText
+            variant="caption"
+            style={[styles.phasePill, showMistake ? styles.phasePillMistake : styles.phasePillActive]}
+            testID="illustration-phase"
+          >
+            {activePhaseLabel}
+          </AppText>
+        </View>
+
+        <View accessible accessibilityRole="image" accessibilityLabel={figureA11yLabel}>
+          {showMistake ? (
+            <PoseFigure assetSetId={assetSetId} frameKey="mistake" width={width} />
+          ) : (
+            <PoseFigure assetSetId={assetSetId} interpolated={interpolated} width={width} />
+          )}
+        </View>
+
+        {showMistake ? null : (
+          <View style={styles.progressTrack} testID="illustration-progress">
+            <View style={[styles.progressFill, { width: `${progressPct}%` }]} />
           </View>
         )}
-        <View
-          accessible
-          accessibilityRole="image"
-          accessibilityLabel={`${variant.name}. ${FRAME_LABELS[frameKey]} frame, ${pose.camera} view, ${pose.posture} posture. ${caption}`}
-        >
-          <PoseFigure assetSetId={assetSetId} frameKey={frameKey} width={width} />
-        </View>
+
         {compact ? null : (
           <AppText variant="caption" style={styles.landmark}>{`◎ ${pose.landmark.label} (stays fixed)`}</AppText>
         )}
       </View>
 
-      {compact ? null : (
-        <View accessibilityRole="tablist" style={styles.tabs}>
-          {FRAME_KEYS.map((k) => (
-            <Chip
-              key={k}
-              size="sm"
-              role="tab"
-              label={k === 'mistake' ? '✕ Mistake' : FRAME_LABELS[k]}
-              accessibilityLabel={`${FRAME_LABELS[k]} frame`}
-              selected={k === frameKey}
-              onPress={() => {
-                setPlaying(false);
-                setFrameKey(k);
-              }}
-              testID={`illustration-tab-${k}`}
-            />
-          ))}
-        </View>
-      )}
-
       <View style={styles.controls}>
-        <IconButton icon="chevronLeft" label="Previous frame" onPress={() => step(-1)} tone="muted" testID="illustration-prev" />
-        {canPlay ? (
+        {canAutoPlay ? (
           <IconButton
-            icon={playing ? 'pause' : 'play'}
-            label={playing ? 'Pause animation' : 'Play animation'}
-            onPress={() => setPlaying((p) => !p)}
+            icon={playIcon}
+            label={playLabel}
+            onPress={handlePlayToggle}
             tone="muted"
+            size={40}
             testID="illustration-play"
           />
         ) : null}
-        <IconButton icon="chevronRight" label="Next frame" onPress={() => step(1)} tone="muted" testID="illustration-next" />
+
+        {reduced ? (
+          <View style={styles.scrubberRow}>
+            <IconButton
+              icon="chevronLeft"
+              label="Step backward"
+              onPress={() => handleStep(-0.25)}
+              tone="muted"
+              size={38}
+              testID="illustration-prev"
+            />
+            <View style={styles.stopsRow}>
+              {reducedStops.map((stop) => {
+                const isActive = !showMistake && Math.abs(progress - stop.progress) < 0.08;
+                return (
+                  <Pressable
+                    key={stop.label}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Jump to ${stop.label}`}
+                    onPress={() => {
+                      setPlaying(false);
+                      setShowMistake(false);
+                      setProgress(stop.progress);
+                    }}
+                    style={[styles.stopPill, isActive ? styles.stopPillActive : null]}
+                    testID={`illustration-stop-${stop.label.toLowerCase()}`}
+                  >
+                    <AppText variant="caption" style={isActive ? styles.stopLabelActive : styles.stopLabel}>
+                      {stop.label}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <IconButton
+              icon="chevronRight"
+              label="Step forward"
+              onPress={() => handleStep(0.25)}
+              tone="muted"
+              size={38}
+              testID="illustration-next"
+            />
+          </View>
+        ) : null}
+
+        {compact ? null : (
+          <Chip
+            size="sm"
+            role="button"
+            label="✕ Common Mistake"
+            accessibilityLabel={showMistake ? 'Hide common mistake and resume animation' : 'Show common mistake'}
+            selected={showMistake}
+            onPress={() => setShowMistake((m) => !m)}
+            testID="illustration-mistake-toggle"
+          />
+        )}
       </View>
+
       {reduced ? (
         <AppText variant="caption" color="textMuted" align="center">
-          Reduce motion is on. Step through frames manually.
+          Reduce motion is on. Step through the movement manually.
         </AppText>
       ) : null}
 
       {compact ? null : (
         <AppText
-          accessibilityLiveRegion="polite"
           variant="small"
           align="center"
-          style={{ color: frameKey === 'mistake' ? t.colors.warning : t.colors.text }}
+          style={{ color: showMistake ? t.colors.warning : t.colors.text }}
           testID="illustration-caption"
         >
-          {caption}
+          {cueText}
         </AppText>
       )}
     </View>
@@ -275,7 +428,14 @@ const createStyles = (t: Theme) =>
       borderWidth: t.isDark ? 0 : 1,
       borderColor: t.colors.border,
     },
-    badges: { flexDirection: 'row', gap: 6, alignSelf: 'flex-start' },
+    topRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      alignSelf: 'stretch',
+      gap: 8,
+    },
+    badges: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
     badge: {
       color: '#312E81',
       backgroundColor: '#E6E4FB',
@@ -284,7 +444,64 @@ const createStyles = (t: Theme) =>
       paddingVertical: 3,
       overflow: 'hidden',
     },
-    landmark: { color: '#1765A3' },
-    tabs: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', justifyContent: 'center' },
-    controls: { flexDirection: 'row', gap: 12, justifyContent: 'center' },
+    phasePill: {
+      borderRadius: 10,
+      paddingHorizontal: 9,
+      paddingVertical: 3,
+      overflow: 'hidden',
+      marginLeft: 'auto',
+    },
+    phasePillActive: {
+      color: '#0F4C81',
+      backgroundColor: '#DCEEFB',
+    },
+    phasePillMistake: {
+      color: '#92400E',
+      backgroundColor: '#FEF3C7',
+    },
+    progressTrack: {
+      width: '82%',
+      height: 3,
+      borderRadius: 2,
+      backgroundColor: '#E5E7EB',
+      overflow: 'hidden',
+      marginTop: 2,
+    },
+    progressFill: {
+      height: '100%',
+      backgroundColor: ACCENT,
+      borderRadius: 2,
+    },
+    landmark: { color: ACCENT },
+    controls: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexWrap: 'wrap',
+      gap: 10,
+    },
+    scrubberRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    stopsRow: {
+      flexDirection: 'row',
+      gap: 4,
+    },
+    stopPill: {
+      paddingHorizontal: 8,
+      paddingVertical: 5,
+      borderRadius: 10,
+      backgroundColor: t.colors.surfaceMuted,
+    },
+    stopPillActive: {
+      backgroundColor: t.colors.primarySoft,
+    },
+    stopLabel: {
+      color: t.colors.textSecondary,
+    },
+    stopLabelActive: {
+      color: t.colors.onPrimarySoft,
+    },
   });

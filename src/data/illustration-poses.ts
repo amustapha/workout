@@ -85,6 +85,10 @@ export interface IllustrationPose {
   /** Fixed anchor (e.g. a cable/band attachment) drawn as a line to the wrist. */
   band?: Pt;
   landmark: Landmark;
+  /** Optional dynamic gear generator derived from the current frame's joints. */
+  gear?: (j: Joints) => Shape[];
+  /** Optional keyframe-specific extra shapes (e.g. moving leg-press sled). */
+  extra?: Partial<Record<FrameKey, Shape[]>>;
   frames: Record<FrameKey, PoseFrame>;
 }
 
@@ -235,6 +239,8 @@ function build(p: PoseInput): IllustrationPose {
     held: p.held,
     band: p.band,
     landmark: { x: anchorPt[0], y: anchorPt[1], label: p.anchor[1] },
+    gear: p.gear,
+    extra: p.extra,
     frames: {
       setup: frame('setup', arrowFor('setup', 'peak')),
       peak: frame('peak', arrowFor('peak', 'finish')),
