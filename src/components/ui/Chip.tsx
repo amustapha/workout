@@ -52,7 +52,7 @@ export function Chip({
     >
       <View style={styles.row}>
         {leading ? <Icon name={leading} size={size === 'sm' ? 14 : 17} color={fg} strokeWidth={2.6} /> : null}
-        <AppText variant={size === 'sm' ? 'caption' : 'label'} style={{ color: fg }}>
+        <AppText variant={size === 'sm' ? 'caption' : 'label'} style={[styles.label, { color: fg }]}>
           {label}
         </AppText>
       </View>
@@ -63,6 +63,8 @@ export function Chip({
 const createStyles = (t: Theme) =>
   StyleSheet.create({
     base: {
+      maxWidth: '100%',
+      flexShrink: 1,
       borderRadius: t.radii.pill,
       borderWidth: 2,
       borderColor: t.colors.border,
@@ -73,5 +75,6 @@ const createStyles = (t: Theme) =>
     md: { minHeight: 44, paddingHorizontal: 16, paddingVertical: 9 },
     sm: { minHeight: 36, paddingHorizontal: 12, paddingVertical: 6 },
     selected: { borderColor: t.colors.primary, backgroundColor: t.colors.primarySoft },
-    row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    row: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%' },
+    label: { flexShrink: 1, textAlign: 'center' },
   });

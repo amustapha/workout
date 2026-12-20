@@ -37,6 +37,14 @@ export type VariantSwapReason =
   | 'prefer_seated'
   | 'dislike';
 
+const SWAP_REASON_NOTES: Record<VariantSwapReason, string> = {
+  joint_pain: 'Easier on your joints',
+  too_hard: 'A gentler option',
+  no_equipment: 'No equipment needed',
+  prefer_seated: 'Done seated',
+  dislike: 'Swapped for variety',
+};
+
 export interface SwapProvenance {
   id: string;
   appliedAt: string;
@@ -479,9 +487,9 @@ export function swapExerciseVariant(
   let summary: string;
   if (replacement) {
     station.variantId = replacement.id;
-    summary = `Swapped ${original.name} to ${replacement.name} (${reason}) without raising impact or skill.`;
+    summary = `Swapped ${original.name} to ${replacement.name} without raising impact or skill. ${SWAP_REASON_NOTES[reason]}.`;
   } else {
-    summary = `Kept ${original.name}; no safer lower-or-equal substitute matched (${reason}).`;
+    summary = `Kept ${original.name}; no safer lower-or-equal substitute matched.`;
   }
 
   working.compiledSegments = compileSessionTimeline(working);
