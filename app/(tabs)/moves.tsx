@@ -46,7 +46,7 @@ export default function MovesScreen() {
             <AppText variant="title" accessibilityRole="header">
               Moves
             </AppText>
-            <AppText color="textMuted">Every exercise in your plan, with step-by-step form and the muscles it works.</AppText>
+            <AppText color="textMuted">Every movement in the library, with step-by-step form and the muscles it works.</AppText>
           </View>
         </FadeIn>
 

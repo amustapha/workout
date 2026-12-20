@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getVariantById } from '../src/data/catalog';
 import { BALANCE_VARIANT_IDS } from '../src/data/exercises';
+import { MOVEMENT_PATTERNS } from '../src/domain/types';
 import type { ScheduledOccurrence, SessionResult, UserProfile } from '../src/domain/types';
 import {
   SAFETY_RULES,
@@ -19,6 +20,7 @@ import {
   resolveZonedInstant,
   revertSwap,
   scheduleSnackSlots,
+  selectSafeVariant,
   swapExerciseVariant,
   validateAndSanitizeOccurrence,
 } from '../src/engine';
@@ -638,5 +640,31 @@ describe('L1 Swap Chips, Variant Swaps & Autoregulation', () => {
     const wb = applyPostSessionFeedback([easy1], welcomeBackResult, profile);
     expect(wb.welcomeBackVolumeScale).toBe(0.7);
     expect(wb.adaptations.some((a) => a.trigger === 'missed_week')).toBe(true);
+  });
+});
+
+describe('expanded catalog equipment and safety gating', () => {
+  const pick = (profile: UserProfile) => {
+    const safety = evaluateSafetyTriage({}, profile);
+    const used = new Set<string>();
+    for (const pattern of MOVEMENT_PATTERNS) {
+      const excludeIds = new Set<string>();
+      for (let v = selectSafeVariant(pattern, profile, safety); v; v = selectSafeVariant(pattern, profile, safety, { excludeIds })) {
+        used.add(v.id);
+        excludeIds.add(v.id);
+      }
+    }
+    return used;
+  };
+
+  it('never auto-programs bench or stair moves without the equipment', () => {
+    const used = pick(makeProfile({ equipment: ['dumbbells'] }));
+    for (const id of ['ph_db_bench_press', 'hg_db_hip_thrust', 'cd_stair_climb']) expect(used).not.toContain(id);
+    expect(pick(makeProfile({ equipment: ['dumbbells', 'bench'] }))).toContain('ph_db_bench_press');
+  });
+
+  it('keeps heavy barbell work away from no-Valsalva profiles', () => {
+    const used = pick(makeProfile({ equipment: ['gym'], conditionFlags: ['beta_blocker'] }));
+    expect([...used].filter((id) => id.includes('_bb_'))).toEqual([]);
   });
 });

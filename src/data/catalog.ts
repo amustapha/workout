@@ -9,7 +9,7 @@ import type {
 } from '../domain/types';
 import { MUSCLE_DISPLAY_GROUPS } from '../domain/types';
 import { EXERCISE_EDGES } from './exercise-graph';
-import { MOVEMENT_VARIANTS } from './exercises';
+import { MOVEMENT_VARIANTS, OPT_IN_VARIANT_IDS } from './exercises';
 
 const BY_ID: ReadonlyMap<string, MovementVariant> = new Map(MOVEMENT_VARIANTS.map((v) => [v.id, v]));
 
@@ -61,7 +61,7 @@ export function isVariantAllowed(v: MovementVariant, c: SubstituteConstraints): 
 
 /**
  * Same-pattern substitutes that respect the constraints and are never higher-impact
- * than the original. Sorted by closeness of difficulty, then id.
+ * than the original. Opt-in moves only substitute for other opt-in moves. Sorted by closeness of difficulty, then id.
  */
 export function findSafeSubstitutes(variantId: string, constraints: SubstituteConstraints): MovementVariant[] {
   const original = BY_ID.get(variantId);
@@ -74,6 +74,7 @@ export function findSafeSubstitutes(variantId: string, constraints: SubstituteCo
     (v) =>
       v.id !== variantId &&
       v.pattern === original.pattern &&
+      (!OPT_IN_VARIANT_IDS.has(v.id) || OPT_IN_VARIANT_IDS.has(original.id)) &&
       v.difficultyScore <= original.difficultyScore &&
       isVariantAllowed(v, effective),
   ).sort(

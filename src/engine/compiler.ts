@@ -6,7 +6,7 @@ import {
   isVariantAllowed,
   type SubstituteConstraints,
 } from '../data/catalog';
-import { BALANCE_VARIANT_IDS, MOVEMENT_VARIANTS } from '../data/exercises';
+import { BALANCE_VARIANT_IDS, MOVEMENT_VARIANTS, OPT_IN_VARIANT_IDS } from '../data/exercises';
 import type {
   CompiledSegment,
   CurveShape,
@@ -429,6 +429,9 @@ function variantMatchesSpecificEquipment(variant: MovementVariant, eq: Equipment
     if (r.includes('band') && !eq.hasBand) {
       return false;
     }
+    if (r === 'bench' && !eq.normalized.some((item) => item.includes('bench'))) {
+      return false;
+    }
     if (r.includes('anchor') && !eq.hasAnchor) {
       return false;
     }
@@ -454,6 +457,7 @@ export function selectSafeVariant(
   const eq = analyzeEquipment(options?.overrideEquipment ?? profile.equipment);
   const candidates = getVariantsByPattern(pattern).filter((v) => {
     if (options?.excludeIds?.has(v.id)) return false;
+    if (OPT_IN_VARIANT_IDS.has(v.id)) return false;
     if (options?.officeSafeOnly && !v.officeSafe) return false;
     if (!isVariantAllowed(v, constraints)) return false;
     if (!variantMatchesSpecificEquipment(v, eq)) return false;
