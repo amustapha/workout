@@ -8,8 +8,15 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { SafetyDecision, UserProfile, WeekPlan } from '../domain/types';
+import type {
+  ScheduledOccurrence,
+  SafetyDecision,
+  SessionResult,
+  UserProfile,
+  WeekPlan,
+} from '../domain/types';
 import {
+  applyPostSessionFeedback,
   compileWeekPlan,
   createUnknownSafetyDecision,
   evaluateSafetyTriage,
@@ -17,6 +24,7 @@ import {
   isSafetyBlockedState,
   resolveBootstrapRoute,
   type BootstrapRoute,
+  type PostSessionRecommendation,
   type SafetyTriageAnswers,
 } from '../engine';
 import {
@@ -33,7 +41,10 @@ export interface WorkoutStoreValue {
   profile: UserProfile | null;
   safetyDecision: SafetyDecision | null;
   weekPlan: WeekPlan | null;
+  sessionResults: SessionResult[];
   bootstrapRoute: BootstrapRoute;
+  updateOccurrence: (occurrence: ScheduledOccurrence) => Promise<void>;
+  appendSessionResult: (result: SessionResult) => Promise<PostSessionRecommendation | null>;
   completeOnboarding: (
     profile: UserProfile,
     safetyDecision: SafetyDecision,
@@ -72,6 +83,7 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [safetyDecision, setSafetyDecision] = useState<SafetyDecision | null>(null);
   const [weekPlan, setWeekPlan] = useState<WeekPlan | null>(null);
+  const [sessionResults, setSessionResults] = useState<SessionResult[]>([]);
   const lastTriageAnswersRef = useRef<SafetyTriageAnswers>({});
 
   const loadFromStorage = useCallback(async () => {
@@ -80,14 +92,16 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       setStatus('loading');
       setError(null);
       await repo.migrateIfNeeded();
-      const [loadedProfile, loadedSafety, loadedPlan] = await Promise.all([
+      const [loadedProfile, loadedSafety, loadedPlan, loadedResults] = await Promise.all([
         repo.getProfile(),
         repo.getLatestSafetyDecision(),
         repo.getWeekPlan(getCurrentWeekStartDate()),
+        repo.listSessionResults(60),
       ]);
       setProfile(loadedProfile);
       setSafetyDecision(loadedSafety);
       setWeekPlan(loadedPlan);
+      setSessionResults(loadedResults);
       setStatus('ready');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load local workout data.');
@@ -98,6 +112,40 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
   useEffect(() => {
     void loadFromStorage();
   }, [loadFromStorage]);
+
+  const updateOccurrence = useCallback(
+    async (occurrence: ScheduledOccurrence) => {
+      const repo = repoRef.current;
+      await repo.upsertOccurrence(occurrence);
+      if (!weekPlan) return;
+      const next: WeekPlan = {
+        ...weekPlan,
+        occurrences: weekPlan.occurrences.map((o) => (o.id === occurrence.id ? occurrence : o)),
+      };
+      await repo.saveWeekPlan(next);
+      setWeekPlan(next);
+    },
+    [weekPlan],
+  );
+
+  const appendSessionResult = useCallback(
+    async (result: SessionResult): Promise<PostSessionRecommendation | null> => {
+      const repo = repoRef.current;
+      await repo.appendSessionResult(result);
+      // Newest first, matching listSessionResults ordering.
+      const history = sessionResults;
+      setSessionResults((prev) => [result, ...prev]);
+      const occ = weekPlan?.occurrences.find((o) => o.id === result.occurrenceId);
+      if (occ) {
+        const state = result.completionPct >= 90 ? 'completed' : 'partial';
+        await updateOccurrence({ ...occ, state });
+      }
+      if (!profile) return null;
+      // applyPostSessionFeedback expects oldest -> newest history.
+      return applyPostSessionFeedback([...history].reverse(), result, profile);
+    },
+    [profile, sessionResults, updateOccurrence, weekPlan],
+  );
 
   const completeOnboarding = useCallback(
     async (nextProfile: UserProfile, nextSafety: SafetyDecision, nextPlan: WeekPlan) => {
@@ -180,6 +228,7 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
     setProfile(null);
     setSafetyDecision(null);
     setWeekPlan(null);
+    setSessionResults([]);
     setError(null);
     setStatus('ready');
   }, []);
@@ -196,7 +245,10 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       profile,
       safetyDecision,
       weekPlan,
+      sessionResults,
       bootstrapRoute,
+      updateOccurrence,
+      appendSessionResult,
       completeOnboarding,
       recordSafetyDecision,
       reopenSafetyScreen,
@@ -205,6 +257,9 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       refresh: loadFromStorage,
     }),
     [
+      appendSessionResult,
+      sessionResults,
+      updateOccurrence,
       acknowledgeClinicianClearance,
       bootstrapRoute,
       completeOnboarding,
