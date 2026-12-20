@@ -1,8 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import type { SafetyDecision, ScheduledOccurrence, UserProfile, WeekPlan } from '../../domain/types';
+import type { SafetyDecision, ScheduledOccurrence, SessionResult, UserProfile, WeekPlan } from '../../domain/types';
 import { formatWeight } from '../../domain/units';
 import {
   addLocalDays,
@@ -12,16 +11,38 @@ import {
   type SwapChip,
   type VariantSwapReason,
 } from '../../engine';
+import { useTheme, useThemedStyles, type Theme } from '../../theme';
+import { plainZoneText } from '../effort-helpers';
 import { ExerciseDetailModal } from '../ExerciseDetailModal';
-import { COLORS } from '../onboarding/theme';
+import { MovementThumb } from '../MovementIllustration';
+import {
+  AppText,
+  Banner,
+  Button,
+  Card,
+  FadeIn,
+  Icon,
+  PressableScale,
+  ProgressRing,
+  Screen,
+  SectionHeader,
+} from '../ui';
 import {
   describeOccurrence,
+  formatLongDate,
+  greetingFor,
   isSnackMode,
   listStations,
+  listStationTiles,
+  occurrenceMeta,
+  occurrenceTitle,
   occurrenceZones,
   safetyBadges,
   snackProgress,
   todayLocalDate,
+  weekdayShort,
+  weekHeadline,
+  weekProgress,
   type StationRef,
 } from './home-helpers';
 import { SnackRing } from './SnackRing';
@@ -33,6 +54,7 @@ export interface HomeContentProps {
   profile: UserProfile;
   safetyDecision: SafetyDecision;
   weekPlan: WeekPlan | null;
+  sessionResults: readonly SessionResult[];
   updateOccurrence: (occ: ScheduledOccurrence) => Promise<void>;
   onEmergency: () => void;
   onRerunOnboarding: () => void;
@@ -42,17 +64,21 @@ export function HomeContent({
   profile,
   safetyDecision,
   weekPlan,
+  sessionResults,
   updateOccurrence,
   onEmergency,
   onRerunOnboarding,
 }: HomeContentProps) {
   const router = useRouter();
+  const t = useTheme();
+  const styles = useThemedStyles(createStyles);
   const today = todayLocalDate();
   const [selectedDate, setSelectedDate] = useState(today);
   const [selection, setSelection] = useState<ChipSelection>({});
   const [advisory, setAdvisory] = useState<string | undefined>();
   const [detail, setDetail] = useState<StationRef | null>(null);
   const [detailMessage, setDetailMessage] = useState<string | undefined>();
+  const [confirmReset, setConfirmReset] = useState(false);
   const baselines = useRef(new Map<string, ScheduledOccurrence>());
 
   const byDate = useMemo(() => {
@@ -70,10 +96,13 @@ export function HomeContent({
   const snackMode = isSnackMode(profile, byDate.get(today) ?? []);
   const snacks = snackProgress(byDate.get(today) ?? []);
   const selectedOcc = dayOccs.find((o) => o.slotGroupId && o.state !== 'completed') ?? dayOccs[0];
-  const guidance = getEffectiveSafetyGuidance(safetyDecision, profile);
+  const gapNotes = (weekPlan?.uncoveredMovementGaps ?? []).map((g) => g.replace(/^[a-z_]+:\s*/, ''));
+  const guidance = [...getEffectiveSafetyGuidance(safetyDecision, profile), ...gapNotes];
   const badges = safetyBadges(safetyDecision, weekPlan?.uncoveredMovementGaps ?? []);
   const isToday = selectedDate === today;
   const canReset = Boolean(selectedOcc && baselines.current.has(selectedOcc.id));
+  const progress = weekPlan ? weekProgress(weekPlan, sessionResults) : null;
+  const tiles = selectedOcc ? listStationTiles(selectedOcc) : [];
 
   const selectDate = (date: string) => {
     setSelectedDate(date);
@@ -114,226 +143,254 @@ export function HomeContent({
     router.push({ pathname: '/player', params: { occurrenceId: occ.id } });
   };
 
-  const summary = selectedOcc ? describeOccurrence(selectedOcc, profile) : 'Rest day';
-  const eyebrow = isToday ? 'TODAY' : `PREVIEW · ${selectedDate}`;
+  const selectedDone = selectedOcc?.state === 'completed';
+  let eyebrow = isToday ? 'Today' : `${weekdayShort(selectedDate)} · preview`;
+  if (selectedDone) eyebrow = isToday ? 'Today · completed' : `${weekdayShort(selectedDate)} · completed`;
+  let startLabel = isToday ? 'Let’s go' : 'Start this session';
+  if (snackMode && selectedOcc?.slotGroupId) startLabel = 'Start 5-min snack';
+  if (selectedDone) startLabel = 'Do it again';
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="home-screen">
-        <View style={styles.topRow}>
-          <View style={styles.titleWrap}>
-            <Text style={styles.title}>Today</Text>
-            <Text style={styles.subtitle}>
-              {safetyDecision.state === 'restricted'
-                ? `Restricted plan · Max Z${safetyDecision.maxZone}`
-                : `Week 1 · Tier T${profile.capacityTier}`}
-            </Text>
+    <View style={styles.flex}>
+      <Screen testID="home-screen">
+        <FadeIn>
+          <View style={styles.topRow}>
+            <AppText variant="label" color="textMuted" style={styles.titleWrap}>
+              {formatLongDate(today)}
+            </AppText>
+            <Button
+              label="Not feeling well"
+              icon="heart"
+              variant="dangerSoft"
+              size="sm"
+              haptic="warning"
+              onPress={onEmergency}
+              testID="home-emergency-btn"
+            />
           </View>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onEmergency}
-            style={styles.stopBtn}
-            testID="home-emergency-btn"
-          >
-            <Text style={styles.stopBtnText}>Not feeling well</Text>
-          </Pressable>
-        </View>
+          <AppText variant="display" accessibilityRole="header" style={styles.greeting}>
+            {greetingFor()}
+          </AppText>
+        </FadeIn>
+
+        {progress && weekPlan ? (
+          <FadeIn delay={60}>
+            <Card>
+              <View style={styles.weekTop}>
+                <ProgressRing
+                  progress={progress.total > 0 ? progress.done / progress.total : 0}
+                  size={68}
+                  stroke={10}
+                  accessibilityLabel={`${progress.done} of ${progress.total} ${progress.unit} done this week`}
+                  testID="week-progress-ring"
+                >
+                  <AppText variant="label">{`${progress.done}/${progress.total}`}</AppText>
+                </ProgressRing>
+                <View style={styles.weekText}>
+                  <AppText variant="subheading">{weekHeadline(progress)}</AppText>
+                  <AppText variant="small" color="textMuted">
+                    {`${progress.activeMin} of ${progress.targetMin} active minutes so far`}
+                  </AppText>
+                </View>
+              </View>
+              <WeekStrip dates={weekDates} byDate={byDate} selectedDate={selectedDate} today={today} onSelect={selectDate} />
+            </Card>
+          </FadeIn>
+        ) : null}
 
         {snackMode && snacks.total > 0 ? (
-          <View style={styles.snackCard} testID="snack-card">
-            <SnackRing done={snacks.done} total={snacks.total} />
-            <View style={styles.snackInfo}>
-              <Text style={styles.cardTitle}>Next snack window</Text>
-              <Text style={styles.subtitle}>
-                {snacks.next
-                  ? `${snacks.next.localTime ?? 'Anytime'} · ${describeOccurrence(snacks.next, profile)}`
-                  : 'All snacks done today'}
-              </Text>
-              {snacks.next ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => startOccurrence(snacks.next as ScheduledOccurrence)}
-                  style={styles.snackBtn}
-                  testID="start-snack-btn"
-                >
-                  <Text style={styles.snackBtnText}>Start 5-min Snack</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          </View>
+          <FadeIn delay={100}>
+            <Card tone="raised" style={styles.snackCard} testID="snack-card">
+              <SnackRing done={snacks.done} total={snacks.total} />
+              <View style={styles.snackInfo}>
+                <AppText variant="subheading">{snacks.next ? 'Next snack window' : 'All snacks done today!'}</AppText>
+                <AppText variant="small" color="textMuted">
+                  {snacks.next
+                    ? `${snacks.next.localTime ?? 'Anytime'} · ${describeOccurrence(snacks.next, profile)}`
+                    : 'Little moves add up. See you tomorrow.'}
+                </AppText>
+                {snacks.next ? (
+                  <Button
+                    label="Start 5-min snack"
+                    icon="bolt"
+                    size="sm"
+                    onPress={() => startOccurrence(snacks.next as ScheduledOccurrence)}
+                    testID="start-snack-btn"
+                  />
+                ) : null}
+              </View>
+            </Card>
+          </FadeIn>
         ) : null}
 
         {selectedOcc ? (
           <TodayCard
+            animationKey={`${selectedDate}-${selectedOcc.id}`}
             eyebrow={eyebrow}
-            summary={summary}
+            title={occurrenceTitle(selectedOcc)}
+            meta={occurrenceMeta(selectedOcc, profile)}
             badges={badges}
-            zones={occurrenceZones(selectedOcc)}
-            stations={listStations(selectedOcc)}
-            startLabel={snackMode && selectedOcc.slotGroupId ? 'Start 5-min Snack' : 'Start Workout'}
+            zones={occurrenceZones(selectedOcc, 24)}
+            startLabel={startLabel}
+            startIcon={selectedDone ? 'restart' : 'play'}
+            done={selectedDone}
             onStart={() => startOccurrence(selectedOcc)}
-            onOpenStation={(s) => {
-              setDetailMessage(undefined);
-              setDetail(s);
-            }}
-          >
-            <SwapChips
-              equipment={profile.equipment}
-              selection={selection}
-              canReset={canReset}
-              advisory={advisory}
-              onSelect={(k, id, chip) => void handleChip(k, id, chip)}
-              onReset={() => void handleReset()}
-            />
-          </TodayCard>
+          />
         ) : (
-          <View style={styles.restCard} testID="home-rest-card">
-            <Text style={styles.cardTitle}>Rest day</Text>
-            <Text style={styles.subtitle}>Recovery is part of the plan. Pick another day to preview its session.</Text>
-          </View>
+          <FadeIn key={`rest-${selectedDate}`} offset={10}>
+            <Card tone="raised" style={styles.restCard} testID="home-rest-card">
+              <View style={styles.restIcon}>
+                <Icon name="moon" size={28} color={t.colors.onAccentSoft} />
+              </View>
+              <AppText variant="heading" align="center">
+                Recharge day
+              </AppText>
+              <AppText color="textMuted" align="center">
+                Recovery is part of the plan. Tap another day to peek at its session.
+              </AppText>
+            </Card>
+          </FadeIn>
         )}
 
-        {weekPlan ? (
+        {selectedOcc && !selectedDone ? (
+          <SwapChips
+            equipment={profile.equipment}
+            selection={selection}
+            canReset={canReset}
+            advisory={advisory}
+            onSelect={(k, id, chip) => void handleChip(k, id, chip)}
+            onReset={() => void handleReset()}
+          />
+        ) : null}
+
+        {tiles.length > 0 ? (
           <View style={styles.section}>
-            <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionTitle}>This week</Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => router.push('/customize')}
-                style={styles.customizeBtn}
-                testID="home-customize-plan-btn"
-              >
-                <Text style={styles.customizeBtnText}>Customize Plan</Text>
-              </Pressable>
-            </View>
-            <WeekStrip
-              dates={weekDates}
-              byDate={byDate}
-              selectedDate={selectedDate}
-              today={today}
-              onSelect={selectDate}
-            />
+            <SectionHeader title="In this session" subtitle="Tap a move to see how it’s done" />
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.tiles}
+              style={styles.tilesScroll}
+              testID="today-exercises"
+            >
+              {tiles.map((s) => (
+                <PressableScale
+                  key={`${s.index}-${s.variantId}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${s.name}, ${s.dose}. Open exercise details`}
+                  onPress={() => {
+                    setDetailMessage(undefined);
+                    setDetail(s);
+                  }}
+                  haptic="selection"
+                  style={styles.tile}
+                  testID={`exercise-row-${s.index}`}
+                >
+                  <View style={[styles.thumb, { backgroundColor: t.colors.tints[s.index % 4] }]}>
+                    <View style={styles.thumbPlate}>
+                      <MovementThumb assetSetId={s.assetSetId} size={70} />
+                    </View>
+                  </View>
+                  <AppText variant="label" numberOfLines={2}>
+                    {s.name}
+                  </AppText>
+                  <AppText variant="caption" color="textMuted">
+                    {s.dose}
+                  </AppText>
+                </PressableScale>
+              ))}
+            </ScrollView>
           </View>
+        ) : null}
+
+        {weekPlan ? (
+          <Button
+            label="Shape your week"
+            icon="calendar"
+            variant="secondary"
+            onPress={() => router.navigate('/customize')}
+            testID="home-customize-plan-btn"
+          />
         ) : null}
 
         {guidance.length > 0 ? (
-          <View style={styles.guidanceCard} testID="home-safety-guidance">
-            <Text style={styles.sectionTitle}>Active safety guardrails</Text>
-            {guidance.map((line) => (
-              <Text key={line} style={styles.guidanceLine}>
-                • {line}
-              </Text>
-            ))}
-          </View>
+          <Banner tone="safety" title="Your safety guardrails" lines={guidance.map(plainZoneText)} testID="home-safety-guidance" />
         ) : null}
 
         {profile.displayWeight ? (
-          <Text style={styles.subtitle} testID="home-weight-display">
+          <AppText variant="small" color="textMuted" testID="home-weight-display">
             Recorded weight: {formatWeight(profile.weightKg, profile.preferredUnit)}
-          </Text>
+          </AppText>
         ) : null}
 
-        <Pressable
-          accessibilityRole="button"
-          onPress={onRerunOnboarding}
-          style={styles.secondaryBtn}
+        <Button
+          label={confirmReset ? 'Tap again to clear your plan and restart setup' : 'Redo setup & safety check'}
+          icon="restart"
+          variant={confirmReset ? 'dangerSoft' : 'ghost'}
+          size="sm"
+          onPress={() => {
+            if (confirmReset) {
+              setConfirmReset(false);
+              onRerunOnboarding();
+              return;
+            }
+            setConfirmReset(true);
+          }}
           testID="home-rerun-onboarding-btn"
-        >
-          <Text style={styles.secondaryBtnText}>Re-run onboarding &amp; safety screen</Text>
-        </Pressable>
-      </ScrollView>
+        />
+      </Screen>
 
       <ExerciseDetailModal
         variantId={detail?.variantId ?? null}
         visible={detail !== null}
         onClose={() => setDetail(null)}
         onSwap={(reason) => void handleVariantSwap(reason)}
-        swapMessage={detailMessage}
+        swapMessage={detailMessage ? plainZoneText(detailMessage) : undefined}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: 20, gap: 16, maxWidth: 680, width: '100%', alignSelf: 'center' },
-  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  titleWrap: { flexShrink: 1 },
-  title: { fontSize: 28, fontWeight: '800', color: COLORS.text },
-  subtitle: { fontSize: 14, color: COLORS.textSecondary },
-  stopBtn: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: COLORS.emergencyRed,
-    backgroundColor: COLORS.emergencyBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stopBtnText: { fontSize: 13, fontWeight: '700', color: COLORS.emergencyRed },
-  snackCard: {
-    flexDirection: 'row',
-    gap: 16,
-    alignItems: 'center',
-    padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: COLORS.primaryBorder,
-    backgroundColor: COLORS.primarySoft,
-  },
-  snackInfo: { flex: 1, gap: 6 },
-  snackBtn: {
-    minHeight: 48,
-    borderRadius: 12,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-  },
-  snackBtnText: { fontSize: 15, fontWeight: '800', color: '#FFFFFF' },
-  restCard: {
-    padding: 18,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: COLORS.borderSubtle,
-    backgroundColor: COLORS.surface,
-    gap: 6,
-  },
-  cardTitle: { fontSize: 18, fontWeight: '700', color: COLORS.text },
-  section: { gap: 8 },
-  sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  sectionTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text },
-  customizeBtn: {
-    minHeight: 38,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: COLORS.primaryBorder,
-    backgroundColor: COLORS.primarySoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  customizeBtnText: { fontSize: 13, fontWeight: '700', color: COLORS.primary },
-  guidanceCard: {
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.primaryBorder,
-    backgroundColor: COLORS.primarySoft,
-    gap: 6,
-  },
-  guidanceLine: { fontSize: 13, lineHeight: 19, color: COLORS.text },
-  secondaryBtn: {
-    minHeight: 48,
-    paddingHorizontal: 16,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 8,
-  },
-  secondaryBtnText: { fontSize: 14, fontWeight: '600', color: COLORS.text },
-});
+const createStyles = (t: Theme) =>
+  StyleSheet.create({
+    flex: { flex: 1, backgroundColor: t.colors.bg },
+    topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+    titleWrap: { flexShrink: 1 },
+    greeting: { marginTop: 6 },
+    weekTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+    weekText: { flex: 1, gap: 2 },
+    snackCard: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+    snackInfo: { flex: 1, gap: 6, alignItems: 'flex-start' },
+    restCard: { alignItems: 'center', paddingVertical: 28 },
+    restIcon: {
+      width: 60,
+      height: 60,
+      borderRadius: 30,
+      backgroundColor: t.colors.accentSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    section: { gap: 10 },
+    tilesScroll: { marginHorizontal: -t.space.xl },
+    tiles: { gap: 10, paddingHorizontal: t.space.xl, paddingBottom: 6 },
+    tile: {
+      width: 138,
+      padding: 10,
+      gap: 6,
+      borderRadius: t.radii.lg,
+      backgroundColor: t.colors.surface,
+      borderWidth: t.isDark ? 1 : 0,
+      borderColor: t.colors.border,
+      boxShadow: `0px 4px 14px ${t.colors.shadow}`,
+    },
+    thumb: { height: 78, borderRadius: 14, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+    thumbPlate: {
+      width: 84,
+      height: 70,
+      borderRadius: 12,
+      backgroundColor: t.colors.plate,
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+    },
+  });

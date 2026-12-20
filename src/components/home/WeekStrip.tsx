@@ -1,9 +1,10 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import type { ScheduledOccurrence } from '../../domain/types';
-import { COLORS } from '../onboarding/theme';
-import { dayPillLabel } from './home-helpers';
-
-const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+import { useTheme, useThemedStyles, type Theme } from '../../theme';
+import { AppText } from '../ui/AppText';
+import { Icon } from '../ui/Icon';
+import { PressableScale } from '../ui/PressableScale';
+import { dayPillLabel, dayStatus, weekdayShort, type DayStatus } from './home-helpers';
 
 export interface WeekStripProps {
   dates: readonly string[];
@@ -13,54 +14,74 @@ export interface WeekStripProps {
   onSelect: (date: string) => void;
 }
 
+function StatusDot({ status, isToday }: { status: DayStatus; isToday: boolean }) {
+  const t = useTheme();
+  if (status === 'done') {
+    return (
+      <View style={[dotStyles.dot, { backgroundColor: t.colors.successStrong }]}>
+        <Icon name="check" size={12} color="#FFFFFF" strokeWidth={3.4} />
+      </View>
+    );
+  }
+  let bg = t.colors.surfaceSunken;
+  if (status === 'planned') bg = t.colors.borderStrong;
+  if (isToday && status !== 'rest') bg = t.colors.accent;
+  return <View style={[dotStyles.dot, dotStyles.small, { backgroundColor: bg }]} />;
+}
+
 export function WeekStrip({ dates, byDate, selectedDate, today, onSelect }: WeekStripProps) {
+  const t = useTheme();
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.row} testID="week-strip">
-      {dates.map((date, idx) => {
+      {dates.map((date) => {
         const occs = byDate.get(date) ?? [];
         const label = dayPillLabel(occs);
         const selected = date === selectedDate;
-        const name = DAY_NAMES[idx] ?? '';
+        const isToday = date === today;
+        const name = weekdayShort(date);
         return (
-          <Pressable
+          <PressableScale
             key={date}
             accessibilityRole="button"
             accessibilityState={{ selected }}
-            accessibilityLabel={`${name}${date === today ? ' (today)' : ''}: ${label}. Preview session`}
+            accessibilityLabel={`${name}${isToday ? ' (today)' : ''}: ${label}. Preview session`}
             onPress={() => onSelect(date)}
-            style={[styles.pill, occs.length > 0 && styles.pillActive, selected && styles.pillSelected]}
+            haptic="selection"
+            scaleTo={0.9}
+            style={[styles.pill, isToday ? styles.today : null, selected ? styles.selected : null]}
             testID={`week-day-${date}`}
           >
-            <Text style={[styles.name, selected && styles.nameSelected]}>{name}</Text>
-            <Text style={[styles.state, selected && styles.nameSelected]}>{label}</Text>
-            {date === today ? <View style={styles.dot} /> : null}
-          </Pressable>
+            <AppText variant="caption" style={{ color: selected ? t.colors.bg : t.colors.textSecondary }}>
+              {name}
+            </AppText>
+            <StatusDot status={dayStatus(occs)} isToday={isToday} />
+          </PressableScale>
         );
       })}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  pill: {
-    minWidth: 44,
-    minHeight: 56,
-    flexGrow: 1,
-    paddingVertical: 8,
-    paddingHorizontal: 4,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.borderSubtle,
-    backgroundColor: COLORS.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  pillActive: { backgroundColor: COLORS.primarySoft, borderColor: COLORS.primaryBorder },
-  pillSelected: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  name: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary },
-  state: { fontSize: 11, fontWeight: '600', color: COLORS.text },
-  nameSelected: { color: '#FFFFFF' },
-  dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: COLORS.successBorder },
+const dotStyles = StyleSheet.create({
+  dot: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  small: { width: 12, height: 12, borderRadius: 6, marginVertical: 4 },
 });
+
+const createStyles = (t: Theme) =>
+  StyleSheet.create({
+    row: { flexDirection: 'row', gap: 6 },
+    pill: {
+      flex: 1,
+      minHeight: 60,
+      borderRadius: t.radii.md,
+      borderWidth: 2,
+      borderColor: 'transparent',
+      backgroundColor: t.colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+    },
+    today: { borderColor: t.colors.accent },
+    selected: { backgroundColor: t.colors.text, borderColor: t.colors.text },
+  });

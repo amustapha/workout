@@ -1,30 +1,67 @@
-import { Stack } from 'expo-router';
+import { useMemo } from 'react';
+import { View } from 'react-native';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, type Theme as NavTheme } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useFonts } from 'expo-font';
+import { Nunito_500Medium } from '@expo-google-fonts/nunito/500Medium';
+import { Nunito_600SemiBold } from '@expo-google-fonts/nunito/600SemiBold';
+import { Nunito_700Bold } from '@expo-google-fonts/nunito/700Bold';
+import { Nunito_800ExtraBold } from '@expo-google-fonts/nunito/800ExtraBold';
+import { Nunito_900Black } from '@expo-google-fonts/nunito/900Black';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { WorkoutProvider } from '../src/state/workout-store';
+import { AppThemeProvider, useTheme } from '../src/theme';
 
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    Nunito_500Medium,
+    Nunito_600SemiBold,
+    Nunito_700Bold,
+    Nunito_800ExtraBold,
+    Nunito_900Black,
+  });
+
   return (
     <SafeAreaProvider>
+      <AppThemeProvider>
+        <ThemedApp ready={fontsLoaded || Boolean(fontError)} />
+      </AppThemeProvider>
+    </SafeAreaProvider>
+  );
+}
+
+function ThemedApp({ ready }: { ready: boolean }) {
+  const t = useTheme();
+  const navTheme = useMemo<NavTheme>(() => {
+    const base = t.isDark ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        primary: t.colors.primary,
+        background: t.colors.bg,
+        card: t.colors.surface,
+        text: t.colors.text,
+        border: t.colors.border,
+      },
+    };
+  }, [t]);
+
+  if (!ready) {
+    return <View style={{ flex: 1, backgroundColor: t.colors.bg }} />;
+  }
+
+  return (
+    <ThemeProvider value={navTheme}>
       <WorkoutProvider>
-        <StatusBar style="auto" />
-        <Stack screenOptions={{ headerTitle: 'Workout' }}>
-          <Stack.Screen name="index" options={{ headerTitle: 'Workout' }} />
-          <Stack.Screen name="customize" options={{ headerTitle: 'Customize Plan' }} />
-          <Stack.Screen
-            name="onboarding"
-            options={{ headerTitle: 'Setup', headerBackVisible: false }}
-          />
-          <Stack.Screen
-            name="player"
-            options={{ headerTitle: 'Session', headerBackVisible: false, gestureEnabled: false }}
-          />
-          <Stack.Screen
-            name="emergency"
-            options={{ headerTitle: 'Safety & Emergency', headerBackVisible: false }}
-          />
+        <StatusBar style={t.isDark ? 'light' : 'dark'} />
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.colors.bg }, animation: 'fade' }}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
+          <Stack.Screen name="player" options={{ gestureEnabled: false, animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="emergency" options={{ gestureEnabled: false }} />
         </Stack>
       </WorkoutProvider>
-    </SafeAreaProvider>
+    </ThemeProvider>
   );
 }
