@@ -219,16 +219,21 @@ function solvePlantedArm(
     const solved = solveTwoBoneIK(shoulder, targetWrist, upperLen, foreLen, s1);
     return { elbow: solved.mid, wrist: solved.end };
   }
-  // Opposite bend sides across a nearly-straight arm: cross over near the straighter pose
-  // so both endpoints match seamlessly without collapsing limb length mid-flexion.
-  const sol1 = solveTwoBoneIK(shoulder, targetWrist, upperLen, foreLen, s1);
-  const sol2 = solveTwoBoneIK(shoulder, targetWrist, upperLen, foreLen, s2);
+  // Opposite bend sides across a nearly-straight arm: rotate the elbow around the shoulder
+  // through the straighter pose so upper-arm length stays fixed and both endpoints match seamlessly.
+  const span = dist(shoulder, targetWrist);
+  const maxReach = Math.max(0.01, upperLen + foreLen - 0.01);
+  const minReach = Math.abs(upperLen - foreLen) + 0.01;
+  const d = clamp(span, minReach, maxReach);
+  const aim = angleOf(shoulder, targetWrist);
+  const cosInner = clamp((d * d + upperLen * upperLen - foreLen * foreLen) / (2 * d * upperLen), -1, 1);
+  const inner = Math.acos(cosInner);
   const straighterIsFrom = Math.abs(c1) <= Math.abs(c2);
   const blend = straighterIsFrom ? clamp(t / 0.25, 0, 1) : clamp((t - 0.75) / 0.25, 0, 1);
-  return {
-    elbow: lerpPt(sol1.mid, sol2.mid, easeInOutSine(blend)),
-    wrist: sol1.end,
-  };
+  const signedOffset = lerp(-s1 * inner, -s2 * inner, easeInOutSine(blend));
+  const elbow = stepRad(shoulder, aim + signedOffset, upperLen);
+  const wrist = span <= maxReach + 0.5 ? ([round1(targetWrist[0]), round1(targetWrist[1])] as Pt) : stepRad(shoulder, aim, d);
+  return { elbow, wrist };
 }
 
 function interpolateJoints(from: Joints, to: Joints, t: number): Joints {
@@ -536,9 +541,32 @@ function resolvePhase(
  */
 export function interpolatePoseCycle(assetSet: IllustrationPose, progress01: number): InterpolatedPoseFrame {
   const progress = wrapProgress(progress01);
-  const threePhase = hasDistinctFinish(assetSet);
   const isometric = isIsometricPose(assetSet);
 
+  if (isometric) {
+    const holdFrame = assetSet.frames.peak;
+    const { joints, cue } = applyBreathingMotion(holdFrame.joints, progress, assetSet.posture);
+    let shapes: Shape[];
+    if (assetSet.gear || assetSet.extra) {
+      const gearShapes = assetSet.gear ? assetSet.gear(joints) : [];
+      const holdExtra = assetSet.extra?.peak ?? [];
+      shapes = [...gearShapes, ...holdExtra];
+    } else {
+      shapes = [...holdFrame.shapes];
+    }
+    return {
+      progress,
+      phase: 'hold',
+      phaseLabel: PHASE_LABELS.hold,
+      isIsometric: true,
+      joints,
+      shapes,
+      arrows: holdFrame.arrows,
+      breathingCue: cue,
+    };
+  }
+
+  const threePhase = hasDistinctFinish(assetSet);
   let fromKey: FrameKey;
   let toKey: FrameKey;
   let localT: number;
@@ -570,14 +598,7 @@ export function interpolatePoseCycle(assetSet: IllustrationPose, progress01: num
 
   const fromFrame = assetSet.frames[fromKey];
   const toFrame = assetSet.frames[toKey];
-  let joints = interpolateJoints(fromFrame.joints, toFrame.joints, localT);
-  let breathingCue: BreathingCue | undefined;
-
-  if (isometric) {
-    const breathed = applyBreathingMotion(joints, progress, assetSet.posture);
-    joints = breathed.joints;
-    breathingCue = breathed.cue;
-  }
+  const joints = interpolateJoints(fromFrame.joints, toFrame.joints, localT);
 
   let shapes: Shape[];
   if (assetSet.gear || assetSet.extra) {
@@ -589,18 +610,17 @@ export function interpolatePoseCycle(assetSet: IllustrationPose, progress01: num
     shapes = interpolateShapes(fromFrame.shapes, toFrame.shapes, localT);
   }
 
-  const phase = resolvePhase(assetSet, progress, isometric, threePhase);
+  const phase = resolvePhase(assetSet, progress, false, threePhase);
   const arrows = localT < 0.5 ? fromFrame.arrows : toFrame.arrows;
 
   return {
     progress,
     phase,
     phaseLabel: PHASE_LABELS[phase],
-    isIsometric: isometric,
+    isIsometric: false,
     joints,
     shapes,
     arrows,
-    ...(breathingCue ? { breathingCue } : {}),
   };
 }
 
