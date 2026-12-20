@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Modal, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { JOINTS, type Joint } from '../../domain/types';
 import { CONTENT_MAX_WIDTH, USE_NATIVE_DRIVER, useReducedMotion, useTheme, useThemedStyles, type Theme } from '../../theme';
 import { AppText, Button, Chip, Icon, PressableScale, type IconName } from '../ui';
@@ -97,6 +97,7 @@ export function SafetyDrawer({
   onBreakEnd,
 }: SafetyDrawerProps) {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const styles = useThemedStyles(createStyles);
   const [view, setView] = useState<View_>('menu');
   const [joint, setJoint] = useState<Joint>('knee');
@@ -116,7 +117,17 @@ export function SafetyDrawer({
   return (
     <Modal visible animationType="slide" transparent onRequestClose={close}>
       <View style={styles.backdrop}>
-        <SafeAreaView style={styles.sheet} edges={['bottom', 'left', 'right']} testID="safety-drawer">
+        <View
+          style={[
+            styles.sheet,
+            {
+              paddingBottom: Math.max(insets.bottom, 0),
+              paddingLeft: Math.max(insets.left, 0),
+              paddingRight: Math.max(insets.right, 0),
+            },
+          ]}
+          testID="safety-drawer"
+        >
           <View style={styles.handle} />
           <ScrollView contentContainerStyle={styles.content}>
             <AppText variant="title" accessibilityRole="header">
@@ -217,7 +228,7 @@ export function SafetyDrawer({
               </>
             ) : null}
           </ScrollView>
-        </SafeAreaView>
+        </View>
       </View>
     </Modal>
   );

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { cancelPendingAlarms } from '../src/services/notifications';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ExerciseDetailModal } from '../src/components/ExerciseDetailModal';
@@ -88,13 +88,17 @@ function reducer(state: PlayerState, action: Action): PlayerState {
 export default function PlayerScreen() {
   const router = useRouter();
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ occurrenceId?: string }>();
   const { profile, safetyDecision, weekPlan } = useWorkoutStore();
   const occurrence = weekPlan?.occurrences.find((o) => o.id === params.occurrenceId);
 
   if (!occurrence || !profile || !safetyDecision) {
     return (
-      <SafeAreaView style={[styles.center, { backgroundColor: t.colors.bg }]} edges={['top', 'bottom', 'left', 'right']}>
+      <SafeAreaView
+        style={[styles.center, { backgroundColor: t.colors.bg, paddingBottom: 24 + Math.max(insets.bottom, 0) }]}
+        edges={['top', 'left', 'right']}
+      >
         <AppText variant="title">Session not found</AppText>
         <Button label="Back to Today" icon="chevronLeft" onPress={() => router.replace('/')} />
       </SafeAreaView>
@@ -116,6 +120,7 @@ type Visual = 'movement' | 'muscles';
 function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionProps) {
   const router = useRouter();
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const s = useThemedStyles(createStyles);
   const { appendSessionResult } = useWorkoutStore();
   const [state, dispatch] = useReducer(reducer, occurrence, createPlayerStateFromOccurrence);
@@ -242,7 +247,7 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
 
   if (ended) {
     return (
-      <SafeAreaView style={s.safe} edges={['top', 'bottom', 'left', 'right']}>
+      <SafeAreaView style={s.safe} edges={['top', 'left', 'right']}>
         <SessionFeedbackSheet
           partial={state.status === 'stopped'}
           completionPct={completionPct(state)}
@@ -267,7 +272,7 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
     blocks.length > 0 ? `Part ${Math.max(1, currentBlock)} of ${blocks.length} · ${minutesLeftText}` : minutesLeftText;
 
   return (
-    <SafeAreaView style={s.safe} edges={['top', 'bottom', 'left', 'right']}>
+    <SafeAreaView style={s.safe} edges={['top', 'left', 'right']}>
       <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false} testID="player-screen">
         <View style={s.topRow}>
           <AppText variant="caption" color="textMuted" numberOfLines={1} style={s.topMeta}>
@@ -371,7 +376,16 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
                   ]}
                 />
               </View>
-              <Button label="How-to" icon="info" variant="secondary" size="sm" onPress={() => setDetailOpen(true)} testID="player-details" />
+              <Button
+                label="How-to"
+                icon="info"
+                variant="secondary"
+                size="sm"
+                numberOfLines={1}
+                onPress={() => setDetailOpen(true)}
+                testID="player-details"
+                style={s.howToBtn}
+              />
             </View>
             {visual === 'muscles' ? (
               <View style={s.center}>
@@ -396,7 +410,7 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
         ) : null}
       </ScrollView>
 
-      <View style={s.bar}>
+      <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 0) }]}>
         <View style={s.barInner}>
           {ready ? (
             <Button
@@ -455,6 +469,7 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
             variant="danger"
             size="lg"
             haptic="warning"
+            numberOfLines={1}
             accessibilityLabel="Stop. Not feeling well"
             onPress={openDrawer}
             testID="player-stop"
@@ -518,7 +533,8 @@ const createStyles = (t: Theme) =>
     },
     heading: { gap: 2 },
     visualCard: { gap: 10, padding: 12, flexShrink: 1 },
-    visualTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    visualTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    howToBtn: { paddingHorizontal: 10 },
     flex1: { flex: 1 },
     center: { alignItems: 'center' },
     restCard: { alignItems: 'center', paddingVertical: 24, gap: 8 },
@@ -541,5 +557,5 @@ const createStyles = (t: Theme) =>
       alignSelf: 'center',
     },
     grow: { flexGrow: 1, flexBasis: 140 },
-    fullRow: { flexGrow: 1, flexBasis: '100%' },
+    fullRow: { flexGrow: 1, flexBasis: '100%', paddingHorizontal: 14 },
   });

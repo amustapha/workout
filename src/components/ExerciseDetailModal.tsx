@@ -1,5 +1,5 @@
 import { Modal, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getVariantById } from '../data/catalog';
 import type { VariantSwapReason } from '../engine';
 import { CONTENT_MAX_WIDTH, useTheme, useThemedStyles, type Theme } from '../theme';
@@ -34,14 +34,28 @@ const PATTERN_WORDS: Record<string, string> = {
 
 export function ExerciseDetailModal({ variantId, visible, onClose, onSwap, swapMessage }: ExerciseDetailModalProps) {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const styles = useThemedStyles(createStyles);
   const variant = variantId ? getVariantById(variantId) : undefined;
   // Unmount fully when closed: a lingering web Modal portal can swallow taps.
   if (!visible || !variant) return null;
   return (
     <Modal visible animationType="slide" onRequestClose={onClose} transparent={false}>
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']} testID="exercise-detail-modal">
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <View
+        style={[
+          styles.safe,
+          {
+            paddingTop: Math.max(insets.top, 0),
+            paddingLeft: Math.max(insets.left, 0),
+            paddingRight: Math.max(insets.right, 0),
+          },
+        ]}
+        testID="exercise-detail-modal"
+      >
+        <ScrollView
+          contentContainerStyle={[styles.content, { paddingBottom: t.space.xl + Math.max(insets.bottom, 0) }]}
+          showsVerticalScrollIndicator={false}
+        >
           <View style={styles.header}>
             <View style={styles.headerText}>
               <AppText variant="title" accessibilityRole="header">
@@ -120,7 +134,7 @@ export function ExerciseDetailModal({ variantId, visible, onClose, onSwap, swapM
                 variant="indigo"
                 onPress={() => onSwap('joint_pain')}
                 testID="detail-swap-joint"
-                style={styles.flex1}
+                style={styles.swapBtn}
               />
               <Button
                 label="Make it easier"
@@ -128,7 +142,7 @@ export function ExerciseDetailModal({ variantId, visible, onClose, onSwap, swapM
                 variant="secondary"
                 onPress={() => onSwap('too_hard')}
                 testID="detail-swap-easier"
-                style={styles.flex1}
+                style={styles.swapBtn}
               />
             </View>
           ) : null}
@@ -136,7 +150,7 @@ export function ExerciseDetailModal({ variantId, visible, onClose, onSwap, swapM
             <Banner tone="success" lines={[swapMessage]} live testID="detail-swap-message" />
           ) : null}
         </ScrollView>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }
@@ -162,5 +176,6 @@ const createStyles = (t: Theme) =>
     },
     mistake: { gap: 2, paddingVertical: 4 },
     swapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+    swapBtn: { flexGrow: 1, flexBasis: 148 },
     flex1: { flex: 1 },
   });
