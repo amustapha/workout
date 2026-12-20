@@ -9,6 +9,9 @@ import {
 } from '../src/data/illustration-poses';
 import {
   getCycleDurationMs,
+  getKeyframeProgress,
+  getReducedMotionStops,
+  hasDistinctFinish,
   interpolatePoseCycle,
   isIsometricPose,
   samplePoseBounds,
@@ -68,7 +71,6 @@ describe('pose-interpolation engine across all 95 MovementVariants', () => {
 
       expect(at0.joints).toEqual(at1.joints);
       expect(at0.shapes).toEqual(at1.shapes);
-      // Continuity just before 1.0 approaching 0.0
       expect(maxPointDelta(at0.joints, nearEnd.joints)).toBeLessThan(0.5);
     },
   );
@@ -100,12 +102,72 @@ describe('pose-interpolation engine across all 95 MovementVariants', () => {
     },
   );
 
-  it('produces subtle continuous breathing motion and breathing cue for isometric & breathing moves', () => {
-    const isometricPoses = ILLUSTRATION_POSES.filter((p) => isIsometricPose(p));
-    expect(isometricPoses.length).toBeGreaterThanOrEqual(4);
+  it('reaches the exact authored peak frame at getKeyframeProgress(pose, "peak") for all dynamic moves', () => {
+    for (const pose of ILLUSTRATION_POSES) {
+      if (isIsometricPose(pose)) continue;
+      const peakT = getKeyframeProgress(pose, 'peak');
+      const frame = interpolatePoseCycle(pose, peakT);
+      expect(maxPointDelta(frame.joints, pose.frames.peak.joints), pose.variantId).toBeLessThan(0.2);
+      expect(frame.phase, pose.variantId).toBe('peak');
+    }
 
-    // Known isometric/breathing moves should animate rather than freeze
-    const knownStaticIds = ['ca_forearm_plank', 'ca_wall_plank', 'mb_pursed_lip_breathing', 'mb_box_breathing'];
+    // 3-position move (chair sit-to-stand) peaks at 1/3, not 0.5, and returns by 0.5
+    const chairStand = getIllustrationPose('asset_sq_chair_sit_to_stand_seated');
+    expect(chairStand).toBeDefined();
+    if (chairStand) {
+      expect(hasDistinctFinish(chairStand)).toBe(true);
+      expect(getKeyframeProgress(chairStand, 'peak')).toBeCloseTo(1 / 3, 5);
+      const stops = getReducedMotionStops(chairStand);
+      const peakStop = stops.find((s) => s.label === 'Peak');
+      expect(peakStop?.progress).toBeCloseTo(1 / 3, 5);
+      expect(interpolatePoseCycle(chairStand, 0.5).phase).toBe('returning');
+    }
+  });
+
+  it('derives phase labels from each movement direction rather than hardcoding Lowering', () => {
+    const trapBar = getIllustrationPose('asset_hg_trap_bar_dl_standing');
+    expect(trapBar).toBeDefined();
+    if (trapBar) {
+      const early = interpolatePoseCycle(trapBar, 0.15);
+      expect(early.phase).toBe('lifting');
+      expect(early.phaseLabel).toBe('Lifting');
+    }
+
+    const goblet = getIllustrationPose('asset_sq_goblet_standing');
+    expect(goblet).toBeDefined();
+    if (goblet) {
+      const early = interpolatePoseCycle(goblet, 0.15);
+      expect(early.phase).toBe('lowering');
+      expect(early.phaseLabel).toBe('Lowering');
+    }
+
+    const row = getIllustrationPose('asset_pl_seated_band_row_seated');
+    expect(row).toBeDefined();
+    if (row) {
+      const early = interpolatePoseCycle(row, 0.15);
+      expect(early.phase).toBe('moving');
+      expect(early.phaseLabel).toBe('Moving');
+    }
+  });
+
+  it('classifies holds and breathing explicitly without misclassifying cy_calf_raise', () => {
+    const calfRaise = getIllustrationPose('asset_cy_calf_raise_standing');
+    expect(calfRaise).toBeDefined();
+    if (calfRaise) {
+      expect(isIsometricPose(calfRaise)).toBe(false);
+      const early = interpolatePoseCycle(calfRaise, 0.15);
+      expect(early.phase).toBe('lifting');
+      expect(early.breathingCue).toBeUndefined();
+    }
+
+    const knownStaticIds = [
+      'ca_forearm_plank',
+      'ca_wall_plank',
+      'sq_wall_sit',
+      'mb_tandem_stance',
+      'mb_pursed_lip_breathing',
+      'mb_box_breathing',
+    ];
     for (const id of knownStaticIds) {
       const variant = MOVEMENT_VARIANTS.find((v) => v.id === id);
       expect(variant, id).toBeDefined();
@@ -122,8 +184,43 @@ describe('pose-interpolation engine across all 95 MovementVariants', () => {
       expect(start.breathingCue).toBeDefined();
       expect(mid.breathingCue).toBeDefined();
       expect(mid.breathingCue!.radius).toBeGreaterThan(start.breathingCue!.radius);
-      // Visible non-zero motion at midpoint (not frozen)
       expect(maxPointDelta(start.joints, mid.joints)).toBeGreaterThan(0.5);
+    }
+
+    // Plank breathing preserves straight torso line instead of bending at the hip
+    const plank = getIllustrationPose('asset_ca_forearm_plank_prone');
+    expect(plank).toBeDefined();
+    if (plank) {
+      const baseAngle = Math.atan2(
+        plank.frames.setup.joints.shoulder[1] - plank.frames.setup.joints.hip[1],
+        plank.frames.setup.joints.shoulder[0] - plank.frames.setup.joints.hip[0],
+      );
+      const mid = interpolatePoseCycle(plank, 0.5);
+      const midAngle = Math.atan2(
+        mid.joints.shoulder[1] - mid.joints.hip[1],
+        mid.joints.shoulder[0] - mid.joints.hip[0],
+      );
+      const degDiff = Math.abs(((midAngle - baseAngle) * 180) / Math.PI);
+      expect(degDiff).toBeLessThan(6);
+    }
+  });
+
+  it('keeps planted wrists anchored on bars/surfaces across the cycle (e.g. pullup & inverted row)', () => {
+    const fixedWristIds = ['pu_pullup', 'pl_inverted_row_high'];
+    for (const id of fixedWristIds) {
+      const variant = MOVEMENT_VARIANTS.find((v) => v.id === id);
+      expect(variant, id).toBeDefined();
+      if (!variant) continue;
+      const pose = getIllustrationPose(variant.assetSetId);
+      expect(pose, id).toBeDefined();
+      if (!pose) continue;
+
+      const anchor = pose.frames.setup.joints.wrist;
+      for (const t of SAMPLE_TIMES) {
+        const frame = interpolatePoseCycle(pose, t);
+        const drift = Math.hypot(frame.joints.wrist[0] - anchor[0], frame.joints.wrist[1] - anchor[1]);
+        expect(drift, `${id} @ t=${t}`).toBeLessThan(0.5);
+      }
     }
   });
 
