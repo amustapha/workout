@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
-import { View } from 'react-native';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider, type Theme as NavTheme } from 'expo-router';
+import { useEffect, useMemo } from 'react';
+import { Platform, View } from 'react-native';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter, type Theme as NavTheme } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { Nunito_500Medium } from '@expo-google-fonts/nunito/500Medium';
@@ -11,6 +11,12 @@ import { Nunito_900Black } from '@expo-google-fonts/nunito/900Black';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { WorkoutProvider } from '../src/state/workout-store';
 import { AppThemeProvider, useTheme } from '../src/theme';
+import {
+  ALARM_ACTION_SNOOZE,
+  DEFAULT_SNOOZE_MIN,
+  isAlarmData,
+  snoozeAlarmReminder,
+} from '../src/services/notifications';
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
@@ -47,6 +53,8 @@ function ThemedApp({ ready }: { ready: boolean }) {
     };
   }, [t]);
 
+  useAlarmNotificationRouting();
+
   if (!ready) {
     return <View style={{ flex: 1, backgroundColor: t.colors.bg }} />;
   }
@@ -60,8 +68,42 @@ function ThemedApp({ ready }: { ready: boolean }) {
           <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
           <Stack.Screen name="player" options={{ gestureEnabled: false, animation: 'slide_from_bottom' }} />
           <Stack.Screen name="emergency" options={{ gestureEnabled: false }} />
+          <Stack.Screen name="alarm" options={{ presentation: 'fullScreenModal', gestureEnabled: false, animation: 'fade' }} />
         </Stack>
       </WorkoutProvider>
     </ThemeProvider>
   );
+}
+
+function useAlarmNotificationRouting() {
+  const router = useRouter();
+  useEffect(() => {
+    if (Platform.OS === 'web') return undefined;
+    let cleanup: (() => void) | undefined;
+    let cancelled = false;
+    void import('expo-notifications')
+      .then((Notifications) => {
+        if (cancelled) return;
+        const received = Notifications.addNotificationReceivedListener((n) => {
+          if (isAlarmData(n.request.content.data)) router.push('/alarm');
+        });
+        const response = Notifications.addNotificationResponseReceivedListener((r) => {
+          if (!isAlarmData(r.notification.request.content.data)) return;
+          if (r.actionIdentifier === ALARM_ACTION_SNOOZE) {
+            void snoozeAlarmReminder(DEFAULT_SNOOZE_MIN);
+            return;
+          }
+          router.push('/alarm');
+        });
+        cleanup = () => {
+          received.remove();
+          response.remove();
+        };
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
+  }, [router]);
 }
