@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { JOINTS, type Joint } from '../../domain/types';
@@ -37,6 +37,10 @@ export function SafetyDrawer({
   const [view, setView] = useState<View_>('menu');
   const [joint, setJoint] = useState<Joint>('knee');
   const [score, setScore] = useState<number>(4);
+
+  useEffect(() => {
+    if (!visible) setView('menu');
+  }, [visible]);
 
   const close = () => {
     setView('menu');
@@ -139,6 +143,9 @@ export function SafetyDrawer({
                 >
                   <Text style={styles.optionText}>Stop for today (saves your work so far)</Text>
                 </Pressable>
+                <Pressable accessibilityRole="button" onPress={() => setView('menu')} style={styles.link} testID="drawer-back">
+                  <Text style={styles.linkText}>Back</Text>
+                </Pressable>
               </>
             ) : null}
 
@@ -167,6 +174,9 @@ export function SafetyDrawer({
                   testID="drawer-break-end"
                 >
                   <Text style={styles.optionText}>End session for today</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" onPress={() => setView('menu')} style={styles.link} testID="drawer-back">
+                  <Text style={styles.linkText}>Back</Text>
                 </Pressable>
               </>
             ) : null}

@@ -108,6 +108,7 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
   const [showMap, setShowMap] = useState(false);
   const [notice, setNotice] = useState<string | undefined>();
   const [pain, setPain] = useState<{ joint: Joint; score: number } | undefined>();
+  const [working, setWorking] = useState<ScheduledOccurrence>(occurrence);
   const handledEnd = useRef(false);
 
   const running = state.status === 'running';
@@ -173,11 +174,16 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
       setNotice('Stays paused. Tap Resume when you are ready.');
       return;
     }
-    const idx = listStations(occurrence).find((st) => st.variantId === fromId)?.index ?? 0;
-    const swapped = swapExerciseVariant(occurrence, idx, 'joint_pain', profile, safetyDecision);
+    const idx = listStations(working).find((st) => st.variantId === fromId)?.index;
+    if (idx === undefined) {
+      setNotice('No safer swap available. You can resume gently or stop for today.');
+      return;
+    }
+    const swapped = swapExerciseVariant(working, idx, 'joint_pain', profile, safetyDecision);
     const toId = listStations(swapped.occurrence)[idx]?.variantId;
     const toVariant = toId ? getVariantById(toId) : undefined;
     if (toId && toVariant && toId !== fromId) {
+      setWorking(swapped.occurrence);
       dispatch({ type: 'replace', from: fromId, to: toId, label: toVariant.name });
       setNotice(`Swapped to ${toVariant.name}. Tap Resume when you are ready.`);
     } else {
