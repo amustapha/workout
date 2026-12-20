@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { MOVEMENT_VARIANTS } from '../data/exercises';
@@ -75,7 +75,13 @@ export interface PoseFigureProps {
 }
 
 /** The stick-figure drawing for a static keyframe or continuously interpolated pose. */
-export function PoseFigure({ assetSetId, frameKey = 'peak', interpolated, width, minimal = false }: PoseFigureProps) {
+export const PoseFigure = memo(function PoseFigure({
+  assetSetId,
+  frameKey = 'peak',
+  interpolated,
+  width,
+  minimal = false,
+}: PoseFigureProps) {
   const pose = getIllustrationPose(assetSetId);
   if (!pose) return null;
 
@@ -168,7 +174,7 @@ export function PoseFigure({ assetSetId, frameKey = 'peak', interpolated, width,
       ) : null}
     </Svg>
   );
-}
+});
 
 /** Small decorative thumbnail (peak frame) for exercise tiles and lists. */
 export function MovementThumb({ assetSetId, size = 64 }: { assetSetId: string; size?: number }) {
@@ -191,7 +197,7 @@ export interface MovementIllustrationProps {
   testID?: string;
 }
 
-export function MovementIllustration({
+export const MovementIllustration = memo(function MovementIllustration({
   assetSetId,
   width = 300,
   initialFrame = 'setup',
@@ -263,7 +269,7 @@ export function MovementIllustration({
   }
 
   const interpolated = interpolatePoseCycle(pose, progress);
-  const reducedStops = getReducedMotionStops(pose);
+  const reducedStops = reduced ? getReducedMotionStops(pose) : [];
   const activePhaseLabel = showMistake ? '✕ Common Mistake' : interpolated.phaseLabel;
   const cueText = movementCueFor(variant, interpolated.isIsometric, showMistake);
   const progressPct = Math.round(progress * 100);
@@ -419,7 +425,7 @@ export function MovementIllustration({
       )}
     </View>
   );
-}
+});
 
 const createStyles = (t: Theme) =>
   StyleSheet.create({
