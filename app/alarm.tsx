@@ -6,6 +6,7 @@ import { AppText, Button, Icon } from '../src/components/ui';
 import { triggerHaptic } from '../src/platform/haptics';
 import { createPlatformAudioDriver } from '../src/services/audio';
 import { DEFAULT_SNOOZE_MIN, cancelPendingAlarms, snoozeAlarmReminder } from '../src/services/notifications';
+import { USE_NATIVE_DRIVER, useReducedMotion } from '../src/theme';
 import { useWorkoutStore } from '../src/state/workout-store';
 import type { ScheduledOccurrence } from '../src/domain/types';
 
@@ -32,6 +33,7 @@ export default function AlarmScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { weekPlan } = useWorkoutStore();
+  const reduceMotion = useReducedMotion();
   const pulse = useRef(new Animated.Value(0)).current;
   const ringing = useRef(true);
   const audio = useMemo(() => createPlatformAudioDriver(), []);
@@ -42,15 +44,16 @@ export default function AlarmScreen() {
   }, [audio]);
 
   useEffect(() => {
+    if (reduceMotion) return undefined;
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: USE_NATIVE_DRIVER }),
+        Animated.timing(pulse, { toValue: 0, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: USE_NATIVE_DRIVER }),
       ]),
     );
     loop.start();
     return () => loop.stop();
-  }, [pulse]);
+  }, [pulse, reduceMotion]);
 
   useEffect(() => {
     let tick = 0;
@@ -102,9 +105,11 @@ export default function AlarmScreen() {
     >
       <StatusBar barStyle="light-content" />
       <View style={styles.center}>
-        <Animated.View style={[styles.halo, { opacity: glow, transform: [{ scale }] }]} />
-        <View style={styles.badge}>
-          <Icon name="bell" size={56} color={INDIGO} />
+        <View style={styles.badgeWrap}>
+          <Animated.View style={[styles.halo, { opacity: glow, transform: [{ scale }] }]} />
+          <View style={styles.badge}>
+            <Icon name="bell" size={56} color={INDIGO} />
+          </View>
         </View>
         <AppText variant="title" style={styles.title} accessibilityRole="header">
           Time to move
@@ -140,7 +145,8 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: INDIGO, paddingHorizontal: 24, justifyContent: 'space-between' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
   halo: { position: 'absolute', width: 220, height: 220, borderRadius: 110, backgroundColor: INDIGO_SOFT, borderWidth: 3, borderColor: GOLD },
-  badge: { width: 112, height: 112, borderRadius: 56, backgroundColor: GOLD, alignItems: 'center', justifyContent: 'center', marginBottom: 24 },
+  badgeWrap: { width: 220, height: 220, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
+  badge: { width: 112, height: 112, borderRadius: 56, backgroundColor: GOLD, alignItems: 'center', justifyContent: 'center' },
   title: { color: GOLD, textAlign: 'center' },
   sub: { color: '#F5F3FF', textAlign: 'center' },
   actions: { gap: 12 },
