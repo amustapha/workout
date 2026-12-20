@@ -387,20 +387,21 @@ export function evaluateWeekGuardrails(
   }
 
   // 3. Rest day preservation check (non-snack mode)
-  const nonSnackDates = new Set(active.filter((o) => !o.slotGroupId).map((o) => o.localDate));
+  const nonSnackActive = active.filter((o) => !o.slotGroupId);
+  const nonSnackDates = new Set(nonSnackActive.map((o) => o.localDate));
   if (nonSnackDates.size >= 7) {
-    const lastOcc = active[active.length - 1];
-    if (lastOcc) {
+    const lastByDate = [...nonSnackActive].sort((a, b) => a.localDate.localeCompare(b.localDate)).pop();
+    if (lastByDate) {
       guardrails.push({
         id: `gr_rest_${weekPlan.id}`,
         kind: 'rest_day_warning',
         severity: 'info',
-        occurrenceId: lastOcc.id,
+        occurrenceId: lastByDate.id,
         message: 'Every day has a scheduled session. Consider keeping at least 1 full rest day for recovery.',
         fixAction: {
           type: 'swap_to_active_recovery',
           label: 'Lighten last day',
-          targetOccurrenceId: lastOcc.id,
+          targetOccurrenceId: lastByDate.id,
         },
       });
     }
@@ -433,7 +434,9 @@ export function rescheduleOccurrenceDay(
   if (targetLocalTime !== undefined) {
     target.localTime = targetLocalTime;
   }
-  target.state = 'rescheduled';
+  if (target.state !== 'skipped') {
+    target.state = 'rescheduled';
+  }
   target.compiledSegments = compileSessionTimeline(target);
 
   return {

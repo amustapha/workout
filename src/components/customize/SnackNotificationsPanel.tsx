@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import type { SafetyDecision, UserProfile } from '../../domain/types';
 import {
@@ -12,12 +13,28 @@ import { COLORS } from '../onboarding/theme';
 
 const CORE_ANCHORS = ['08:00', '11:00', '14:00', '17:00'] as const;
 const EVENING_MOBILITY_ANCHOR = '20:00';
+const STORAGE_KEY = 'workout:v1:snack_reminders';
 
 const QUIET_PRESETS: ReadonlyArray<{ id: string; label: string; quiet: QuietHours }> = [
   { id: '22-07', label: '22:00 – 07:00', quiet: { startLocal: '22:00', endLocal: '07:00' } },
   { id: '21-07', label: '21:00 – 07:00', quiet: { startLocal: '21:00', endLocal: '07:00' } },
   { id: '23-06', label: '23:00 – 06:00', quiet: { startLocal: '23:00', endLocal: '06:00' } },
 ];
+
+interface PersistedSnackPrefs {
+  enabled: boolean;
+  selectedAnchors: string[];
+  includeEveningMobility: boolean;
+  quietIndex: number;
+}
+
+function buildAnchorList(coreAnchors: readonly string[], includeEvening: boolean): string[] {
+  const list = [...coreAnchors];
+  if (includeEvening && !list.includes(EVENING_MOBILITY_ANCHOR)) {
+    list.push(EVENING_MOBILITY_ANCHOR);
+  }
+  return list.sort();
+}
 
 export interface SnackNotificationsPanelProps {
   profile: UserProfile;
@@ -34,13 +51,41 @@ export function SnackNotificationsPanel({ profile, safety }: SnackNotificationsP
   const quietPreset = QUIET_PRESETS[quietIndex] ?? QUIET_PRESETS[0]!;
   const bedtime = profile.bedtimeLocal ?? '23:00';
 
-  const allSelectedAnchors = useMemo(() => {
-    const list = [...selectedAnchors];
-    if (includeEveningMobility && !list.includes(EVENING_MOBILITY_ANCHOR)) {
-      list.push(EVENING_MOBILITY_ANCHOR);
-    }
-    return list.sort();
-  }, [includeEveningMobility, selectedAnchors]);
+  useEffect(() => {
+    let active = true;
+    const loadPrefs = async () => {
+      try {
+        const raw = await AsyncStorage.getItem(STORAGE_KEY);
+        if (!raw || !active) return;
+        const parsed = JSON.parse(raw) as Partial<PersistedSnackPrefs>;
+        if (typeof parsed.enabled === 'boolean') setEnabled(parsed.enabled);
+        if (Array.isArray(parsed.selectedAnchors)) {
+          setSelectedAnchors(parsed.selectedAnchors.filter((x): x is string => typeof x === 'string'));
+        }
+        if (typeof parsed.includeEveningMobility === 'boolean') {
+          setIncludeEveningMobility(parsed.includeEveningMobility);
+        }
+        if (
+          typeof parsed.quietIndex === 'number' &&
+          parsed.quietIndex >= 0 &&
+          parsed.quietIndex < QUIET_PRESETS.length
+        ) {
+          setQuietIndex(parsed.quietIndex);
+        }
+      } catch {
+        // Ignore malformed local preference cache
+      }
+    };
+    void loadPrefs();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const allSelectedAnchors = useMemo(
+    () => buildAnchorList(selectedAnchors, includeEveningMobility),
+    [includeEveningMobility, selectedAnchors],
+  );
 
   const anchorStates = useMemo(
     () =>
@@ -64,8 +109,28 @@ export function SnackNotificationsPanel({ profile, safety }: SnackNotificationsP
     [allSelectedAnchors, bedtime, quietPreset.quiet, safety.lateVigorousBufferMin],
   );
 
-  const syncSchedule = async (nextEnabled: boolean, activeCount: number) => {
-    if (!nextEnabled || activeCount === 0) {
+  const persistAndSync = async (
+    nextEnabled: boolean,
+    nextCoreAnchors: readonly string[],
+    nextEvening: boolean,
+    nextQuietIdx: number,
+  ) => {
+    const prefs: PersistedSnackPrefs = {
+      enabled: nextEnabled,
+      selectedAnchors: [...nextCoreAnchors],
+      includeEveningMobility: nextEvening,
+      quietIndex: nextQuietIdx,
+    };
+    try {
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    const nextAnchors = buildAnchorList(nextCoreAnchors, nextEvening);
+    const nextQuiet = (QUIET_PRESETS[nextQuietIdx] ?? QUIET_PRESETS[0]!).quiet;
+
+    if (!nextEnabled || nextAnchors.length === 0) {
       await cancelSnackReminders();
       setStatusMessage('Local exercise-snack reminders are off.');
       return;
@@ -73,9 +138,11 @@ export function SnackNotificationsPanel({ profile, safety }: SnackNotificationsP
 
     const scheduled = await scheduleSnackReminders({
       windowStartLocal: '07:00',
-      windowEndLocal: includeEveningMobility ? '21:00' : '19:00',
-      count: activeCount,
-      quiet: quietPreset.quiet,
+      windowEndLocal: nextEvening ? '21:00' : '19:00',
+      count: nextAnchors.length,
+      anchors: nextAnchors,
+      exemptFromBedtimeBuffer: [EVENING_MOBILITY_ANCHOR],
+      quiet: nextQuiet,
       bedtimeLocal: bedtime,
       bedtimeBufferMin: safety.lateVigorousBufferMin,
     });
@@ -102,34 +169,26 @@ export function SnackNotificationsPanel({ profile, safety }: SnackNotificationsP
 
   const handleToggleEnabled = (next: boolean) => {
     setEnabled(next);
-    const activeCount = anchorStates.filter((a) => !a.suppressed).length;
-    void syncSchedule(next, activeCount);
+    void persistAndSync(next, selectedAnchors, includeEveningMobility, quietIndex);
   };
 
   const toggleCoreAnchor = (time: string) => {
-    const next = selectedAnchors.includes(time)
+    const nextAnchors = selectedAnchors.includes(time)
       ? selectedAnchors.filter((t) => t !== time)
       : [...selectedAnchors, time];
-    setSelectedAnchors(next);
-    if (enabled) {
-      const nextCount = next.length + (includeEveningMobility ? 1 : 0);
-      void syncSchedule(true, nextCount);
-    }
+    setSelectedAnchors(nextAnchors);
+    void persistAndSync(enabled, nextAnchors, includeEveningMobility, quietIndex);
   };
 
   const handleToggleEveningMobility = (next: boolean) => {
     setIncludeEveningMobility(next);
-    if (enabled) {
-      void syncSchedule(true, selectedAnchors.length + (next ? 1 : 0));
-    }
+    void persistAndSync(enabled, selectedAnchors, next, quietIndex);
   };
 
   const cycleQuietHours = () => {
     const nextIdx = (quietIndex + 1) % QUIET_PRESETS.length;
     setQuietIndex(nextIdx);
-    if (enabled) {
-      void syncSchedule(true, anchorStates.filter((a) => !a.suppressed).length);
-    }
+    void persistAndSync(enabled, selectedAnchors, includeEveningMobility, nextIdx);
   };
 
   return (

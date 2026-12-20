@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MUSCLE_DISPLAY_GROUPS, type SafetyDecision, type ScheduledOccurrence, type UserProfile } from '../src/domain/types';
+import { computeSnackReminderSlots } from '../src/platform/reminder-schedule';
 import {
   INTENSITY_CURVE_PRESETS,
   addLocalDays,
@@ -201,5 +202,57 @@ describe('L2 Calendar Editor & Curve Helpers', () => {
     expect(heavyBalance.setsByGroup.hamstrings).toBe(6); // secondary = 0.5 * 12
     expect(heavyBalance.overloadedGroups).toContain('quadriceps');
     expect(heavyBalance.neglectedGroups).toContain('chest');
+  });
+
+  it('preserves skipped state when moving a skipped occurrence', () => {
+    const profile = makeProfile({ daysPerWeek: 3 });
+    const safety = makeSafety(profile);
+    const weekStart = '2026-05-04';
+    const plan = compileWeekPlan(profile, safety, weekStart, { isCalibrationWeek: false });
+    const occId = plan.occurrences[0]!.id;
+
+    const skipped = toggleOccurrenceSkipped(plan, occId, profile, safety);
+    const moved = rescheduleOccurrenceDay(skipped.weekPlan, occId, addLocalDays(weekStart, 1), profile, safety);
+    const updated = moved.weekPlan.occurrences.find((o) => o.id === occId)!;
+    expect(updated.state).toBe('skipped');
+  });
+
+  it('computeSnackReminderSlots honors explicit anchors, quiet hours, and 20:00 gentle mobility exemption', () => {
+    const defaultSlots = computeSnackReminderSlots({
+      windowStartLocal: '07:00',
+      windowEndLocal: '21:00',
+      count: 5,
+      anchors: ['08:00', '11:00', '14:00', '17:00', '20:00'],
+      exemptFromBedtimeBuffer: ['20:00'],
+      quiet: { startLocal: '22:00', endLocal: '07:00' },
+      bedtimeLocal: '21:30',
+      bedtimeBufferMin: 120,
+    });
+    expect(defaultSlots).toEqual(['08:00', '11:00', '14:00', '17:00', '20:00']);
+
+    // Unselecting 11:00 keeps the exact remaining anchors without shifting times
+    const subsetSlots = computeSnackReminderSlots({
+      windowStartLocal: '07:00',
+      windowEndLocal: '19:00',
+      count: 3,
+      anchors: ['08:00', '14:00', '17:00'],
+      quiet: { startLocal: '21:00', endLocal: '07:00' },
+      bedtimeLocal: '23:00',
+      bedtimeBufferMin: 120,
+    });
+    expect(subsetSlots).toEqual(['08:00', '14:00', '17:00']);
+
+    // Quiet hours starting at 20:00 still suppresses 20:00 even when exempt from vigorous bedtime buffer
+    const quietSuppressed = computeSnackReminderSlots({
+      windowStartLocal: '07:00',
+      windowEndLocal: '21:00',
+      count: 2,
+      anchors: ['17:00', '20:00'],
+      exemptFromBedtimeBuffer: ['20:00'],
+      quiet: { startLocal: '20:00', endLocal: '07:00' },
+      bedtimeLocal: '23:00',
+      bedtimeBufferMin: 120,
+    });
+    expect(quietSuppressed).toEqual(['17:00']);
   });
 });
