@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { cancelPendingAlarms } from '../src/services/notifications';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ExerciseDetailModal } from '../src/components/ExerciseDetailModal';
 import { MovementIllustration } from '../src/components/MovementIllustration';
@@ -154,6 +155,10 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
       drawerOpen,
     });
   }, [audio, drawerOpen, segment, state.index, state.remainingSec, state.status, upcoming]);
+
+  useEffect(() => {
+    void cancelPendingAlarms();
+  }, []);
 
   useEffect(() => () => audio.dispose(), [audio]);
 

@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import type { SafetyDecision, UserProfile } from '../../domain/types';
@@ -9,6 +10,7 @@ import {
   scheduleSnackReminders,
   type QuietHours,
 } from '../../platform/notifications';
+import { ALARM_STORAGE_KEY, cancelPendingAlarms, scheduleAlarmReminder } from '../../services/notifications';
 import { useTheme, useThemedStyles, type Theme } from '../../theme';
 import { AppText, Banner, Button, Card, Chip, Icon, Pill, Toggle, ToggleRow } from '../ui';
 
@@ -44,7 +46,9 @@ export interface SnackNotificationsPanelProps {
 
 export function SnackNotificationsPanel({ profile, safety }: SnackNotificationsPanelProps) {
   const t = useTheme();
+  const router = useRouter();
   const styles = useThemedStyles(createStyles);
+  const [alarmStyle, setAlarmStyle] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [selectedAnchors, setSelectedAnchors] = useState<string[]>([...CORE_ANCHORS]);
   const [includeEveningMobility, setIncludeEveningMobility] = useState(false);
@@ -80,6 +84,11 @@ export function SnackNotificationsPanel({ profile, safety }: SnackNotificationsP
       }
     };
     void loadPrefs();
+    void AsyncStorage.getItem(ALARM_STORAGE_KEY)
+      .then((raw) => {
+        if (active && raw === 'true') setAlarmStyle(true);
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
@@ -194,6 +203,25 @@ export function SnackNotificationsPanel({ profile, safety }: SnackNotificationsP
     void persistAndSync(enabled, selectedAnchors, includeEveningMobility, nextIdx);
   };
 
+  const handleToggleAlarmStyle = (next: boolean) => {
+    setAlarmStyle(next);
+    void AsyncStorage.setItem(ALARM_STORAGE_KEY, next ? 'true' : 'false').catch(() => undefined);
+    if (!next) void cancelPendingAlarms();
+  };
+
+  const handleTestAlarm = async () => {
+    if (Platform.OS === 'web') {
+      router.push('/alarm');
+      return;
+    }
+    const armed = await scheduleAlarmReminder(5);
+    if (armed) {
+      setStatusMessage('Test alarm fires in 5 seconds. Lock your screen to see the full-screen takeover.');
+      return;
+    }
+    setStatusMessage('Enable notification permission in device settings to test the alarm.');
+  };
+
   return (
     <Card testID="customize-notifications-panel">
       <View style={styles.headerRow}>
@@ -241,6 +269,23 @@ export function SnackNotificationsPanel({ profile, safety }: SnackNotificationsP
         value={includeEveningMobility}
         onValueChange={handleToggleEveningMobility}
         testID="snack-evening-mobility-toggle"
+      />
+
+      <ToggleRow
+        title="Alarm-style urgent reminders"
+        subtitle="Full-screen, loud and sticky until you start or snooze"
+        accessibilityLabel="Toggle alarm-style urgent reminders"
+        value={alarmStyle}
+        onValueChange={handleToggleAlarmStyle}
+        testID="alarm-style-toggle"
+      />
+      <Button
+        label="Test Alarm"
+        icon="bell"
+        variant="secondary"
+        size="sm"
+        onPress={() => void handleTestAlarm()}
+        testID="alarm-test-btn"
       />
 
       <View style={styles.quietRow}>

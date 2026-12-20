@@ -21,7 +21,12 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#12112A"
       },
-      "package": "com.workout.app"
+      "package": "com.workout.app",
+      "permissions": [
+        "USE_FULL_SCREEN_INTENT",
+        "VIBRATE",
+        "POST_NOTIFICATIONS"
+      ]
     },
     "web": {
       "bundler": "metro",
