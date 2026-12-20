@@ -11,11 +11,13 @@ import {
 import type { SafetyDecision, UserProfile, WeekPlan } from '../domain/types';
 import {
   compileWeekPlan,
+  createUnknownSafetyDecision,
   evaluateSafetyTriage,
   getCurrentWeekStartDate,
   isSafetyBlockedState,
   resolveBootstrapRoute,
   type BootstrapRoute,
+  type SafetyTriageAnswers,
 } from '../engine';
 import {
   createWorkoutRepository,
@@ -40,7 +42,9 @@ export interface WorkoutStoreValue {
   recordSafetyDecision: (
     decision: SafetyDecision,
     updatedProfile?: UserProfile,
+    triageAnswers?: SafetyTriageAnswers,
   ) => Promise<void>;
+  reopenSafetyScreen: () => Promise<void>;
   acknowledgeClinicianClearance: () => Promise<{
     profile: UserProfile;
     safetyDecision: SafetyDecision;
@@ -68,6 +72,7 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [safetyDecision, setSafetyDecision] = useState<SafetyDecision | null>(null);
   const [weekPlan, setWeekPlan] = useState<WeekPlan | null>(null);
+  const lastTriageAnswersRef = useRef<SafetyTriageAnswers>({});
 
   const loadFromStorage = useCallback(async () => {
     const repo = repoRef.current;
@@ -112,8 +117,15 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
   );
 
   const recordSafetyDecision = useCallback(
-    async (decision: SafetyDecision, updatedProfile?: UserProfile) => {
+    async (
+      decision: SafetyDecision,
+      updatedProfile?: UserProfile,
+      triageAnswers?: SafetyTriageAnswers,
+    ) => {
       const repo = repoRef.current;
+      if (triageAnswers) {
+        lastTriageAnswersRef.current = { ...triageAnswers };
+      }
       if (updatedProfile) {
         await repo.saveProfile(updatedProfile);
         setProfile(updatedProfile);
@@ -128,6 +140,16 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
     [],
   );
 
+  /** Clears only the blocked safety decision back to 'unknown' without wiping user profile or history. */
+  const reopenSafetyScreen = useCallback(async () => {
+    const repo = repoRef.current;
+    const unknownDecision = createUnknownSafetyDecision();
+    await repo.saveSafetyDecision(unknownDecision);
+    lastTriageAnswersRef.current = {};
+    setSafetyDecision(unknownDecision);
+    setStatus('ready');
+  }, []);
+
   const acknowledgeClinicianClearance = useCallback(async () => {
     if (!profile) {
       return null;
@@ -139,7 +161,7 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       ...profile,
       capabilityFlags: nextFlags,
     };
-    const nextSafety = evaluateSafetyTriage({}, updatedProfile);
+    const nextSafety = evaluateSafetyTriage(lastTriageAnswersRef.current, updatedProfile);
     const nextPlan = compileWeekPlan(updatedProfile, nextSafety, getCurrentWeekStartDate());
     await completeOnboarding(updatedProfile, nextSafety, nextPlan);
     return {
@@ -177,6 +199,7 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       bootstrapRoute,
       completeOnboarding,
       recordSafetyDecision,
+      reopenSafetyScreen,
       acknowledgeClinicianClearance,
       resetAllData,
       refresh: loadFromStorage,
@@ -189,6 +212,7 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       loadFromStorage,
       profile,
       recordSafetyDecision,
+      reopenSafetyScreen,
       resetAllData,
       safetyDecision,
       status,

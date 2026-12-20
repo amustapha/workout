@@ -4,6 +4,7 @@ import {
   buildUserProfileFromDraft,
   compileWeekPlan,
   createDefaultOnboardingDraft,
+  createUnknownSafetyDecision,
   deriveCapacityTier,
   evaluateOnboardingSafety,
   getCurrentWeekStartDate,
@@ -11,6 +12,7 @@ import {
   mapEquipmentOptionsToProfile,
   normalizeBedtime,
   resolveBootstrapRoute,
+  validateStep2Body,
 } from '../src/engine';
 
 describe('onboarding helpers — SI conversion & defaults', () => {
@@ -219,5 +221,24 @@ describe('onboarding helpers — safety triage & bootstrap routing', () => {
 
     // 2026-01-07 is a Wednesday -> Monday is 2026-01-05
     expect(getCurrentWeekStartDate(new Date(2026, 0, 7))).toBe('2026-01-05');
+  });
+
+  it('validates Step 2 age and weight bounds and resets blocked state to unknown cleanly', () => {
+    const validDraft = createDefaultOnboardingDraft('UTC');
+    expect(validateStep2Body(validDraft).valid).toBe(true);
+
+    const underAge = { ...validDraft, ageYears: 10 };
+    expect(validateStep2Body(underAge).valid).toBe(false);
+    expect(validateStep2Body(underAge).ageError).toBeDefined();
+
+    const badWeight = { ...validDraft, weightInput: Number.NaN };
+    expect(validateStep2Body(badWeight).valid).toBe(false);
+    expect(validateStep2Body(badWeight).weightError).toBeDefined();
+
+    const unknownDecision = createUnknownSafetyDecision('2026-01-05T10:00:00.000Z');
+    expect(unknownDecision.state).toBe('unknown');
+    expect(resolveBootstrapRoute(buildUserProfileFromDraft(validDraft), unknownDecision)).toBe(
+      '/onboarding',
+    );
   });
 });

@@ -12,6 +12,8 @@ export interface Step2BodyProps {
   heightFeetInput?: number;
   heightInchesInput?: number;
   displayWeight: boolean;
+  ageError?: string;
+  weightError?: string;
   onChangeAge: (age: number) => void;
   onChangeUnit: (
     nextUnit: PreferredUnit,
@@ -48,6 +50,8 @@ export function Step2Body({
   heightFeetInput,
   heightInchesInput,
   displayWeight,
+  ageError,
+  weightError,
   onChangeAge,
   onChangeUnit,
   onChangeWeight,
@@ -142,14 +146,17 @@ export function Step2Body({
           onChangeText={(txt) => {
             setAgeText(txt);
             const parsed = parsePositiveNumber(txt);
-            if (parsed !== undefined) {
-              onChangeAge(parsed);
-            }
+            onChangeAge(parsed ?? Number.NaN);
           }}
           placeholder="35"
           style={s.input}
           testID="input-age"
         />
+        {ageError ? (
+          <Text style={styles.errorText} testID="error-age">
+            {ageError}
+          </Text>
+        ) : null}
       </View>
 
       <View style={styles.field}>
@@ -163,14 +170,17 @@ export function Step2Body({
           onChangeText={(txt) => {
             setWeightText(txt);
             const parsed = parsePositiveNumber(txt);
-            if (parsed !== undefined) {
-              onChangeWeight(parsed);
-            }
+            onChangeWeight(parsed ?? Number.NaN);
           }}
           placeholder={preferredUnit === 'imperial' ? '165' : '75'}
           style={s.input}
           testID="input-weight"
         />
+        {weightError ? (
+          <Text style={styles.errorText} testID="error-weight">
+            {weightError}
+          </Text>
+        ) : null}
       </View>
 
       <View style={styles.toggleCard}>
@@ -281,5 +291,10 @@ const styles = StyleSheet.create({
   toggleTextCol: {
     flex: 1,
     gap: 2,
+  },
+  errorText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.warningText,
   },
 });

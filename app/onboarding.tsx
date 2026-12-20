@@ -25,6 +25,7 @@ import {
   createDefaultOnboardingDraft,
   evaluateOnboardingSafety,
   getCurrentWeekStartDate,
+  validateStep2Body,
   type EquipmentOptionId,
   type OnboardingDraft,
   type SafetyTriageAnswers,
@@ -48,6 +49,7 @@ export default function OnboardingScreen() {
   );
 
   const canAdvanceFromStep6 = canGenerateWorkout(decision);
+  const step2Validation = useMemo(() => validateStep2Body(draft), [draft]);
   const isOptionalStep = step === 4 || step === 5;
 
   const handleToggleWindow = (win: TimeWindow) => {
@@ -125,7 +127,7 @@ export default function OnboardingScreen() {
   };
 
   const handleOpenEmergencyScreen = async () => {
-    await recordSafetyDecision(decision, profile);
+    await recordSafetyDecision(decision, profile, draft.safetyAnswers);
     router.replace('/emergency');
   };
 
@@ -137,6 +139,9 @@ export default function OnboardingScreen() {
   };
 
   const handleNext = () => {
+    if (step === 2 && !step2Validation.valid) {
+      return;
+    }
     if (step === 6 && !canAdvanceFromStep6) {
       return;
     }
@@ -160,7 +165,10 @@ export default function OnboardingScreen() {
   if (step === TOTAL_STEPS) {
     primaryLabel = saving ? 'Saving plan...' : 'Start Day 1';
   }
-  const primaryDisabled = (step === 6 && !canAdvanceFromStep6) || saving;
+  const primaryDisabled =
+    (step === 2 && !step2Validation.valid) ||
+    (step === 6 && !canAdvanceFromStep6) ||
+    saving;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']}>
@@ -217,6 +225,8 @@ export default function OnboardingScreen() {
               heightFeetInput={draft.heightFeetInput}
               heightInchesInput={draft.heightInchesInput}
               displayWeight={draft.displayWeight}
+              ageError={step2Validation.ageError}
+              weightError={step2Validation.weightError}
               onChangeAge={(ageYears) => setDraft((prev) => ({ ...prev, ageYears }))}
               onChangeUnit={(preferredUnit, converted) =>
                 setDraft((prev) => ({

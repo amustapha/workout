@@ -3,18 +3,24 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-na
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { COLORS } from '../src/components/onboarding/theme';
-import { getLocalizedEmergencyGuidance } from '../src/engine';
+import { getLocalizedEmergencyGuidance, isSafetyBlockedState } from '../src/engine';
 import { useWorkoutStore } from '../src/state/workout-store';
 
 export default function EmergencyScreen() {
   const router = useRouter();
-  const { profile, safetyDecision, acknowledgeClinicianClearance, resetAllData } = useWorkoutStore();
+  const {
+    profile,
+    safetyDecision,
+    acknowledgeClinicianClearance,
+    reopenSafetyScreen,
+  } = useWorkoutStore();
   const [busy, setBusy] = useState(false);
 
   const emergencyInfo = getLocalizedEmergencyGuidance(profile?.timezone);
   const state = safetyDecision?.state;
   const isReviewMode = state === 'review';
   const isUrgentMode = state === 'urgent';
+  const isBlocked = state !== undefined && isSafetyBlockedState(state);
 
   const handleCallEmergency = () => {
     const primaryDigits = emergencyInfo.emergencyNumber.split('/')[0]?.trim() ?? '112';
@@ -40,7 +46,15 @@ export default function EmergencyScreen() {
     if (busy) return;
     setBusy(true);
     try {
-      await resetAllData();
+      if (!isBlocked) {
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          router.replace(profile && safetyDecision ? '/' : '/onboarding');
+        }
+        return;
+      }
+      await reopenSafetyScreen();
       router.replace('/onboarding');
     } finally {
       setBusy(false);
@@ -137,7 +151,9 @@ export default function EmergencyScreen() {
             testID="emergency-reset-btn"
           >
             <Text style={styles.returnBtnText}>
-              Not an emergency — return to health &amp; safety screen
+              {isBlocked
+                ? 'Not an emergency — re-take health & safety screen'
+                : 'Not an emergency — go back'}
             </Text>
           </Pressable>
         </View>

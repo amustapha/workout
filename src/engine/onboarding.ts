@@ -322,6 +322,48 @@ export function evaluateOnboardingSafety(
   return { profile, decision };
 }
 
+export interface Step2ValidationResult {
+  valid: boolean;
+  ageError?: string;
+  weightError?: string;
+}
+
+export function validateStep2Body(draft: OnboardingDraft): Step2ValidationResult {
+  const result: Step2ValidationResult = { valid: true };
+  if (!Number.isFinite(draft.ageYears) || draft.ageYears < 13 || draft.ageYears > 110) {
+    result.valid = false;
+    result.ageError = 'Please enter an age between 13 and 110.';
+  }
+  const minWeight = draft.preferredUnit === 'imperial' ? 45 : 20;
+  const maxWeight = draft.preferredUnit === 'imperial' ? 770 : 350;
+  if (
+    !Number.isFinite(draft.weightInput) ||
+    draft.weightInput < minWeight ||
+    draft.weightInput > maxWeight
+  ) {
+    result.valid = false;
+    result.weightError =
+      draft.preferredUnit === 'imperial'
+        ? `Please enter a weight between ${minWeight} and ${maxWeight} lb.`
+        : `Please enter a weight between ${minWeight} and ${maxWeight} kg.`;
+  }
+  return result;
+}
+
+export function createUnknownSafetyDecision(assessedAt?: string): SafetyDecision {
+  return {
+    state: 'unknown',
+    assessedAt: assessedAt ?? new Date().toISOString(),
+    policyVersion: '1.0.0',
+    maxImpactTier: 0,
+    maxZone: 1,
+    excludedTags: [],
+    noRapidFloorTransitions: true,
+    lateVigorousBufferMin: 120,
+    reassessOnChange: true,
+  };
+}
+
 // ==================== 5. ROUTING & SAFETY GATE ====================
 
 export function isSafetyBlockedState(state: SafetyDecision['state']): boolean {
