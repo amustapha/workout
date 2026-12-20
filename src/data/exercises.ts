@@ -1,40 +1,6 @@
-import type {
-  EquipmentTier,
-  ImpactTier,
-  Joint,
-  Laterality,
-  MovementPattern,
-  MovementVariant,
-  MuscleDisplayGroup,
-  MuscleRole,
-  Posture,
-} from '../domain/types';
-
-type MuscleSpec = readonly [MuscleDisplayGroup, MuscleRole];
-
-interface VariantSpec {
-  id: string;
-  name: string;
-  pattern: MovementPattern;
-  tier: EquipmentTier;
-  equipment?: string[];
-  impact: ImpactTier;
-  difficulty: number;
-  posture: Posture;
-  floor?: boolean;
-  laterality?: Laterality;
-  joints: Partial<Record<Joint, 0 | 1 | 2 | 3>>;
-  tags?: string[];
-  muscles: MuscleSpec[];
-  setup: string[];
-  steps: string[];
-  breathing: string;
-  tempo?: string;
-  mistakes: Array<[string, string]>;
-  stopIf?: string[];
-  office?: boolean;
-  quiet?: boolean;
-}
+import type { MovementVariant, MuscleDisplayGroup } from '../domain/types';
+import { EXHALE_EFFORT, type VariantSpec } from './exercise-spec';
+import { EXPANDED_SPECS } from './exercises-expanded';
 
 const MUSCLE_IDS: Partial<Record<MuscleDisplayGroup, string>> = {
   glutes: 'glute_max',
@@ -86,8 +52,6 @@ function build(s: VariantSpec): MovementVariant {
     assetSetId: `asset_${s.id}_${s.posture}`,
   });
 }
-
-const EXHALE_EFFORT = 'Exhale through pursed lips during effort; never hold your breath (no Valsalva).';
 
 const SPECS: VariantSpec[] = [
   // ---------- SQUAT ----------
@@ -492,6 +456,25 @@ const SPECS: VariantSpec[] = [
   },
 ];
 
+/**
+ * Accessory work and facility-specific moves (pool): offered in the library and as swaps, but never
+ * auto-programmed in place of a main movement that shares the same pattern.
+ */
+export const OPT_IN_VARIANT_IDS: ReadonlySet<string> = new Set([
+  'pl_band_pull_apart',
+  'pl_band_face_pull',
+  'pl_db_curl',
+  'pv_db_lateral_raise',
+  'pv_db_triceps_ext',
+  'pv_cable_pushdown',
+  'lg_band_lateral_walk',
+  'sq_leg_extension',
+  'hg_leg_curl',
+  'ca_cable_crunch',
+  'cy_calf_raise',
+  'cd_water_walk',
+]);
+
 /** Variants that also serve as `balance` work in 65+ multicomponent plans. */
 export const BALANCE_VARIANT_IDS: readonly string[] = Object.freeze([
   'mb_tandem_stance',
@@ -500,6 +483,6 @@ export const BALANCE_VARIANT_IDS: readonly string[] = Object.freeze([
   'lg_split_squat_static',
 ]);
 
-export const EXERCISE_CATALOG_VERSION = 1;
+export const EXERCISE_CATALOG_VERSION = 2;
 
-export const MOVEMENT_VARIANTS: readonly MovementVariant[] = Object.freeze(SPECS.map(build));
+export const MOVEMENT_VARIANTS: readonly MovementVariant[] = Object.freeze([...SPECS, ...EXPANDED_SPECS].map(build));
