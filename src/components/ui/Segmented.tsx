@@ -59,11 +59,11 @@ export function Segmented<K extends string>({ options, value, onChange, accessib
             testID={o.testID}
             style={styles.seg}
           >
-            <AppText variant="label" style={{ color: on ? t.colors.onPrimarySoft : t.colors.text }}>
+            <AppText variant="label" numberOfLines={1} style={{ color: on ? t.colors.onPrimarySoft : t.colors.text }}>
               {o.label}
             </AppText>
             {o.hint ? (
-              <AppText variant="caption" color="textMuted">
+              <AppText variant="caption" color="textMuted" numberOfLines={1}>
                 {o.hint}
               </AppText>
             ) : null}
@@ -92,5 +92,5 @@ const createStyles = (t: Theme) =>
       borderWidth: 2,
       borderColor: t.colors.primary,
     },
-    seg: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', paddingVertical: 6, gap: 1 },
+    seg: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', paddingVertical: 6, paddingHorizontal: 4, gap: 1 },
   });

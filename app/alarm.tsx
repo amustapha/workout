@@ -6,7 +6,7 @@ import { AppText, Button, Icon } from '../src/components/ui';
 import { triggerHaptic } from '../src/platform/haptics';
 import { createPlatformAudioDriver } from '../src/services/audio';
 import { DEFAULT_SNOOZE_MIN, cancelPendingAlarms, snoozeAlarmReminder } from '../src/services/notifications';
-import { USE_NATIVE_DRIVER, useReducedMotion } from '../src/theme';
+import { CONTENT_MAX_WIDTH, USE_NATIVE_DRIVER, useReducedMotion } from '../src/theme';
 import { useWorkoutStore } from '../src/state/workout-store';
 import type { ScheduledOccurrence } from '../src/domain/types';
 
@@ -149,5 +149,5 @@ const styles = StyleSheet.create({
   badge: { width: 112, height: 112, borderRadius: 56, backgroundColor: GOLD, alignItems: 'center', justifyContent: 'center' },
   title: { color: GOLD, textAlign: 'center' },
   sub: { color: '#F5F3FF', textAlign: 'center' },
-  actions: { gap: 12 },
+  actions: { gap: 12, width: '100%', maxWidth: CONTENT_MAX_WIDTH, alignSelf: 'center' },
 });

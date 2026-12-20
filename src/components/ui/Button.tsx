@@ -29,6 +29,7 @@ export interface ButtonProps {
   haptic?: HapticKind;
   testID?: string;
   accessibilityLabel?: string;
+  numberOfLines?: number;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -77,6 +78,7 @@ export function Button({
   haptic = 'light',
   testID,
   accessibilityLabel,
+  numberOfLines,
   style,
 }: ButtonProps) {
   const t = useTheme();
@@ -101,6 +103,7 @@ export function Button({
           borderBottomColor: look.edge ?? look.border,
           borderBottomWidth: look.edge ? 4 : 1.5,
           paddingHorizontal: size === 'sm' ? 14 : 20,
+          paddingVertical: size === 'sm' ? 8 : 10,
           borderRadius: size === 'lg' ? t.radii.lg : t.radii.md,
         },
         fullWidth ? styles.full : null,
@@ -112,7 +115,11 @@ export function Button({
       ) : (
         <View style={styles.row}>
           {icon ? <Icon name={icon} size={ICON[size]} color={look.fg} /> : null}
-          <AppText variant={textVariant} style={[styles.label, { color: look.fg, fontSize: size === 'sm' ? 14 : undefined }]}>
+          <AppText
+            variant={textVariant}
+            numberOfLines={numberOfLines}
+            style={[styles.label, { color: look.fg, fontSize: size === 'sm' ? 14 : undefined }]}
+          >
             {label}
           </AppText>
           {iconRight ? <Icon name={iconRight} size={ICON[size]} color={look.fg} /> : null}
@@ -130,6 +137,6 @@ const createStyles = (_t: Theme) =>
       justifyContent: 'center',
     },
     full: { alignSelf: 'stretch' },
-    row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-    label: { textAlign: 'center' },
+    row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, maxWidth: '100%' },
+    label: { textAlign: 'center', flexShrink: 1 },
   });
