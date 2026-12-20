@@ -15,6 +15,10 @@ export default function RootLayout() {
             options={{ headerTitle: 'Setup', headerBackVisible: false }}
           />
           <Stack.Screen
+            name="player"
+            options={{ headerTitle: 'Session', headerBackVisible: false, gestureEnabled: false }}
+          />
+          <Stack.Screen
             name="emergency"
             options={{ headerTitle: 'Safety & Emergency', headerBackVisible: false }}
           />
