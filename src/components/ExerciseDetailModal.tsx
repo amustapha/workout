@@ -1,10 +1,11 @@
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getVariantById } from '../data/catalog';
 import type { VariantSwapReason } from '../engine';
+import { CONTENT_MAX_WIDTH, useTheme, useThemedStyles, type Theme } from '../theme';
 import { MovementIllustration } from './MovementIllustration';
 import { MuscleMapSvg } from './MuscleMapSvg';
-import { COLORS } from './onboarding/theme';
+import { AppText, Banner, Button, Card, FadeIn, IconButton, Pill } from './ui';
 
 export interface ExerciseDetailModalProps {
   variantId: string | null;
@@ -15,147 +16,151 @@ export interface ExerciseDetailModalProps {
   swapMessage?: string;
 }
 
+const PATTERN_WORDS: Record<string, string> = {
+  squat: 'Squat',
+  hinge: 'Hinge',
+  lunge: 'Lunge',
+  push_h: 'Push',
+  pull_h: 'Pull',
+  push_v: 'Overhead push',
+  pull_v: 'Overhead pull',
+  core_anti_ext: 'Core',
+  core_anti_rot: 'Core',
+  core_anti_lat: 'Core',
+  carry_loco: 'Carry',
+  cardio_cyclic: 'Cardio',
+  mobility: 'Mobility',
+};
+
 export function ExerciseDetailModal({ variantId, visible, onClose, onSwap, swapMessage }: ExerciseDetailModalProps) {
+  const t = useTheme();
+  const styles = useThemedStyles(createStyles);
   const variant = variantId ? getVariantById(variantId) : undefined;
   // Unmount fully when closed: a lingering web Modal portal can swallow taps.
   if (!visible || !variant) return null;
   return (
     <Modal visible animationType="slide" onRequestClose={onClose} transparent={false}>
       <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']} testID="exercise-detail-modal">
-        {variant ? (
-          <ScrollView contentContainerStyle={styles.content}>
-            <View style={styles.header}>
-              <Text style={styles.title} accessibilityRole="header">
+        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <View style={styles.header}>
+            <View style={styles.headerText}>
+              <AppText variant="title" accessibilityRole="header">
                 {variant.name}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close exercise details"
-                onPress={onClose}
-                style={styles.closeBtn}
-                testID="exercise-detail-close"
-              >
-                <Text style={styles.closeText}>Close</Text>
-              </Pressable>
+              </AppText>
+              <View style={styles.pills}>
+                <Pill label={PATTERN_WORDS[variant.pattern] ?? variant.pattern} tone="primary" />
+                <Pill label={variant.posture.charAt(0).toUpperCase() + variant.posture.slice(1)} />
+                <Pill label={`Impact ${variant.impactTier}`} />
+                {variant.officeSafe ? <Pill label="Office-friendly" tone="success" /> : null}
+              </View>
             </View>
+            <IconButton icon="close" label="Close exercise details" onPress={onClose} testID="exercise-detail-close" />
+          </View>
 
-            <View style={styles.center}>
-              <MovementIllustration assetSetId={variant.assetSetId} width={300} testID="detail-illustration" />
-            </View>
+          <FadeIn>
+            <MovementIllustration assetSetId={variant.assetSetId} width={260} testID="detail-illustration" />
+          </FadeIn>
+
+          <Card>
+            <AppText variant="subheading">Muscles worked</AppText>
             <View style={styles.center}>
               <MuscleMapSvg roles={variant.muscleRoles} mode="detail" showStabilizers testID="detail-muscle-map" />
             </View>
+          </Card>
 
-            <Section title="Setup" lines={variant.instructions.setup} />
-            <Section title="Steps" lines={variant.instructions.steps} numbered />
-            <View style={styles.block}>
-              <Text style={styles.sectionTitle}>Breathing</Text>
-              <Text style={styles.line}>{variant.instructions.breathing}</Text>
-            </View>
-            <View style={styles.block}>
-              <Text style={styles.sectionTitle}>Common mistakes</Text>
-              {variant.instructions.commonMistakes.map((m) => (
-                <Text key={m.mistake} style={styles.line}>
-                  • {m.mistake} — {m.fix}
-                </Text>
-              ))}
-            </View>
-            <View style={styles.stopBlock} testID="detail-stop-if">
-              <Text style={styles.stopTitle}>Stop if</Text>
-              {variant.instructions.stopIf.map((line) => (
-                <Text key={line} style={styles.stopLine}>
-                  • {line}
-                </Text>
-              ))}
-            </View>
-
-            {onSwap ? (
-              <View style={styles.swapRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => onSwap('joint_pain')}
-                  style={styles.swapBtn}
-                  testID="detail-swap-joint"
-                >
-                  <Text style={styles.swapText}>Swap for Joint Comfort</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => onSwap('too_hard')}
-                  style={styles.swapBtn}
-                  testID="detail-swap-easier"
-                >
-                  <Text style={styles.swapText}>Easier</Text>
-                </Pressable>
+          <Card>
+            <AppText variant="subheading">Get set up</AppText>
+            {variant.instructions.setup.map((line, i) => (
+              <View key={`setup-${i}`} style={styles.bulletRow}>
+                <View style={[styles.dot, { backgroundColor: t.colors.primary }]} />
+                <AppText style={styles.flex1}>{line}</AppText>
               </View>
-            ) : null}
-            {swapMessage ? (
-              <Text style={styles.swapMessage} accessibilityLiveRegion="polite" testID="detail-swap-message">
-                {swapMessage}
-              </Text>
-            ) : null}
-          </ScrollView>
-        ) : null}
+            ))}
+          </Card>
+
+          <Card>
+            <AppText variant="subheading">Step by step</AppText>
+            {variant.instructions.steps.map((line, i) => (
+              <View key={`step-${i}`} style={styles.stepRow}>
+                <View style={styles.stepNum}>
+                  <AppText variant="label" style={{ color: t.colors.onAccent }}>
+                    {i + 1}
+                  </AppText>
+                </View>
+                <AppText style={styles.flex1}>{line}</AppText>
+              </View>
+            ))}
+          </Card>
+
+          <Banner tone="success" icon="breath" title="Breathing">
+            <AppText variant="small" style={{ color: t.colors.success }}>
+              {variant.instructions.breathing}
+            </AppText>
+          </Banner>
+
+          <Card>
+            <AppText variant="subheading">Common mistakes</AppText>
+            {variant.instructions.commonMistakes.map((m) => (
+              <View key={m.mistake} style={styles.mistake}>
+                <AppText variant="label">{m.mistake}</AppText>
+                <AppText variant="small" color="textMuted">
+                  {`Fix: ${m.fix}`}
+                </AppText>
+              </View>
+            ))}
+          </Card>
+
+          <Banner tone="warning" title="Stop if" lines={variant.instructions.stopIf} testID="detail-stop-if" />
+
+          {onSwap ? (
+            <View style={styles.swapRow}>
+              <Button
+                label="Kinder on joints"
+                icon="swap"
+                variant="indigo"
+                onPress={() => onSwap('joint_pain')}
+                testID="detail-swap-joint"
+                style={styles.flex1}
+              />
+              <Button
+                label="Make it easier"
+                icon="leaf"
+                variant="secondary"
+                onPress={() => onSwap('too_hard')}
+                testID="detail-swap-easier"
+                style={styles.flex1}
+              />
+            </View>
+          ) : null}
+          {swapMessage ? (
+            <Banner tone="success" lines={[swapMessage]} live testID="detail-swap-message" />
+          ) : null}
+        </ScrollView>
       </SafeAreaView>
     </Modal>
   );
 }
 
-function Section({ title, lines, numbered }: { title: string; lines: readonly string[]; numbered?: boolean }) {
-  return (
-    <View style={styles.block}>
-      <Text style={styles.sectionTitle}>{title}</Text>
-      {lines.map((line, i) => (
-        <Text key={`${title}-${i}`} style={styles.line}>
-          {numbered ? `${i + 1}. ` : '• '}
-          {line}
-        </Text>
-      ))}
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: 20, gap: 14, maxWidth: 680, width: '100%', alignSelf: 'center' },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  title: { flex: 1, fontSize: 22, fontWeight: '800', color: COLORS.text },
-  closeBtn: {
-    minHeight: 44,
-    minWidth: 64,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  closeText: { fontSize: 14, fontWeight: '700', color: COLORS.text },
-  center: { alignItems: 'center' },
-  block: { gap: 4 },
-  sectionTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text },
-  line: { fontSize: 14, lineHeight: 21, color: COLORS.textSecondary },
-  stopBlock: {
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.warningBorder,
-    backgroundColor: COLORS.warningBg,
-    gap: 4,
-  },
-  stopTitle: { fontSize: 15, fontWeight: '700', color: COLORS.warningText },
-  stopLine: { fontSize: 14, lineHeight: 20, color: COLORS.warningText },
-  swapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  swapBtn: {
-    flexGrow: 1,
-    minHeight: 48,
-    paddingHorizontal: 16,
-    borderRadius: 10,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  swapText: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
-  swapMessage: { fontSize: 13, color: COLORS.textSecondary },
-});
+const createStyles = (t: Theme) =>
+  StyleSheet.create({
+    safe: { flex: 1, backgroundColor: t.colors.bg },
+    content: { padding: t.space.xl, gap: 14, maxWidth: CONTENT_MAX_WIDTH, width: '100%', alignSelf: 'center' },
+    header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
+    headerText: { flex: 1, gap: 8 },
+    pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    center: { alignItems: 'center' },
+    bulletRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+    dot: { width: 8, height: 8, borderRadius: 4, marginTop: 8 },
+    stepRow: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+    stepNum: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      backgroundColor: t.colors.accent,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    mistake: { gap: 2, paddingVertical: 4 },
+    swapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+    flex1: { flex: 1 },
+  });

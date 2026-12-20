@@ -8,6 +8,7 @@ import {
   describeMuscleRoles,
   resolveGroupRoles,
 } from '../data/muscle-map-geometry';
+import { useTheme } from '../theme';
 
 export const MUSCLE_ROLE_COLORS = {
   primary: '#B83A16',
@@ -71,6 +72,7 @@ export function MuscleMapSvg({
   testID,
 }: MuscleMapSvgProps) {
   const compact = mode === 'compact';
+  const theme = useTheme();
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const hatchId = `hatch${uid}`;
   const hatchUrl = `url(#${hatchId})`;
@@ -92,7 +94,7 @@ export function MuscleMapSvg({
       accessibilityRole="image"
       accessibilityLabel={label}
       testID={testID ?? 'muscle-map'}
-      style={styles.wrap}
+      style={[styles.wrap, { backgroundColor: theme.colors.plate }]}
     >
       <Svg
         width={w}
@@ -172,7 +174,7 @@ export function MuscleMapSvg({
 }
 
 const styles = StyleSheet.create({
-  wrap: { alignItems: 'center' },
+  wrap: { alignItems: 'center', padding: 10, borderRadius: 16 },
   legend: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6, marginTop: 6 },
   chip: {
     flexDirection: 'row',
@@ -185,6 +187,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   chipStabilizer: { borderColor: '#6B7280', borderStyle: 'dotted' },
-  chipLetter: { fontSize: 12, fontWeight: '800' },
-  chipText: { fontSize: 12, color: '#1F2937' },
+  chipLetter: { fontSize: 12, fontFamily: 'Nunito_900Black' },
+  chipText: { fontSize: 12, fontFamily: 'Nunito_700Bold', color: '#1F2937' },
 });

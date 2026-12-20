@@ -19,11 +19,14 @@ This document freezes the core technical architecture, directory boundaries, off
 
 ```text
 app/                # Expo Router screens, layouts, and navigation entrypoints (thin UI shell)
+  (tabs)/           # Bottom-tab group: Today (index), Plan (customize), Moves (exercise library)
 src/
   domain/           # Frozen domain types, literal unions, type guards, and SI unit conversion helpers
   engine/           # Pure-TS safety triage, routine compiler, curve evaluator, and adaptation logic
   data/             # Immutable versioned seed data (MovementVariant catalog, ExerciseEdge graph, SafetyRules, templates)
-  components/       # Reusable React Native / Web UI primitives (MuscleMap SVG, sparklines, timers, chips)
+  components/       # Screen sections plus reusable UI (MuscleMap SVG, effort hill, timers, chips)
+    ui/             # "Sunrise" design-system primitives: AppText, Button, Card, Chip, Banner, ProgressRing, EffortHill…
+  theme/            # Light/dark design tokens (palette, Nunito type scale, radii), ThemeProvider, motion helpers
   storage/          # Offline-first repository interfaces and AsyncStorage / future SQLite adapters
 __tests__/          # Vitest test suites (domain contracts, compiler invariants, golden 10-case release suite)
 docs/               # Product brief, Phase 1 research, and frozen architecture docs
@@ -68,3 +71,12 @@ Muscle targeting is rendered with `react-native-svg` using paired **Front + Back
   - `stabilizer` (0.0 set credit): Muted dotted outline in detail view only.
 - **Safety Color Reserve:** Bright saturated red UI elements are reserved strictly for the in-session Emergency Stop button and clinical stop alerts.
 - **Accessibility:** Every muscle-map component emits structured `accessibilityLabel` text enumerating primary, secondary, and target tissues for screen readers, paired with visible `P / S / T` text chips.
+
+## 6. "Sunrise" Design System (UI Layer Only)
+
+- **Tokens & theming:** `src/theme/tokens.ts` defines paired light/dark palettes, the Nunito type scale (loaded via `expo-font` + `@expo-google-fonts/nunito`, one file per weight), radii and spacing. `AppThemeProvider` follows the device colour scheme (`app.json` keeps `userInterfaceStyle: "automatic"`); components read tokens with `useTheme()` / `useThemedStyles()`. All text/background pairs meet WCAG AA (4.5:1) in both schemes.
+- **Plain-language effort:** UI shows the §3.1 user labels (Easy / Steady / Brisk / Hard / All-out) and a smooth `EffortHill` instead of raw `Z1–Z5` numbers. Engine copy is translated at the display boundary with `plainZoneText()` in `src/components/effort-helpers.ts`; the engine itself still works in zones.
+- **Motion:** springy press feedback (`PressableScale`), entrance fades, animated progress rings, a breathing pacer and a one-shot completion burst. Every animation checks `useReducedMotion()` and renders its final state when the OS setting is on. The native driver is disabled on web.
+- **Illustrations on a plate:** stick figures and muscle maps always render on a light "plate" so the §5 colour encoding stays identical in dark mode.
+- **Safety colour reserve still applies:** saturated red is used only for the emergency stop, "Not feeling well" entry points and clinical stop screens.
+
