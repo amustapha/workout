@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { MOVEMENT_VARIANTS } from '../data/exercises';
 import {
@@ -210,17 +210,23 @@ export function MovementIllustration({
   const [progress, setProgress] = useState<number>(initialProgress);
   const [showMistake, setShowMistake] = useState<boolean>(initialFrame === 'mistake');
   const [playing, setPlaying] = useState<boolean>(() => !reduced && initialFrame !== 'mistake');
+  const [appActive, setAppActive] = useState<boolean>(() => AppState.currentState !== 'background');
   const lastTimeRef = useRef<number | null>(null);
 
   const cycleDurationMs = variant ? getCycleDurationMs(variant) : 2800;
   const canAutoPlay = showPlayToggle && !reduced;
-  const shouldAnimate = playing && canAutoPlay && !showMistake;
+  const shouldAnimate = playing && canAutoPlay && !showMistake && appActive;
 
   useEffect(() => {
     setProgress(initialProgress);
     setShowMistake(initialFrame === 'mistake');
     lastTimeRef.current = null;
   }, [assetSetId, initialFrame, initialProgress]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => setAppActive(state !== 'background'));
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     if (reduced) setPlaying(false);
