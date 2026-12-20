@@ -126,9 +126,25 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
     return run;
   }
 
+  /** Used by non-serialised entry points; migration itself runs inside the write queue. */
   private ensureReady(): Promise<void> {
+    this.ready ??= this.serialize(() => this.migrate());
+    return this.ready;
+  }
+
+  /** Used from inside `serialize()`; never queues (would deadlock on itself). */
+  private ensureReadyLocked(): Promise<void> {
     this.ready ??= this.migrate();
     return this.ready;
+  }
+
+  private async migrate(): Promise<void> {
+    try {
+      await this.runMigrations();
+    } catch (error) {
+      this.ready = null;
+      throw error;
+    }
   }
 
   // ---------- schema versioning ----------
@@ -154,11 +170,10 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
   }
 
   migrateIfNeeded(): Promise<void> {
-    this.ready ??= this.migrate();
-    return this.ready;
+    return this.ensureReady();
   }
 
-  private async migrate(): Promise<void> {
+  private async runMigrations(): Promise<void> {
     let version = await this.getSchemaVersion();
     const target = this.targetVersion();
     if (version > target) {
@@ -222,7 +237,7 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
 
   upsertOccurrence(occurrence: ScheduledOccurrence): Promise<void> {
     return this.serialize(async () => {
-      await this.ensureReady();
+      await this.ensureReadyLocked();
       const name = `occ:${occurrence.localDate}`;
       const existing = (await this.readJson<ScheduledOccurrence[]>(name)) ?? [];
       const next = existing.filter((o) => o.id !== occurrence.id);
@@ -249,7 +264,7 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
 
   appendSessionResult(result: SessionResult): Promise<void> {
     return this.serialize(async () => {
-      await this.ensureReady();
+      await this.ensureReadyLocked();
       const name = `results:${result.completedAt.slice(0, 7)}`;
       const chunk = (await this.readJson<SessionResult[]>(name)) ?? [];
       chunk.push(result);
@@ -280,7 +295,10 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
 
   /** Rolls raw results older than the retention window into weekly summaries and deletes them. */
   pruneSessionResults(): Promise<void> {
-    return this.serialize(() => this.pruneSessionResultsUnlocked());
+    return this.serialize(async () => {
+      await this.ensureReadyLocked();
+      await this.pruneSessionResultsUnlocked();
+    });
   }
 
   private async pruneSessionResultsUnlocked(): Promise<void> {
@@ -292,7 +310,8 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
       const old = chunk.filter((r) => Date.parse(r.completedAt) < cutoffMs);
       if (old.length === 0) continue;
       await this.rollUp(old);
-      const keep = chunk.filter((r) => Date.parse(r.completedAt) >= cutoffMs);
+      // Records with unparseable timestamps are kept rather than silently dropped.
+      const keep = chunk.filter((r) => !old.includes(r));
       if (keep.length === 0) await this.backend.removeItem(this.key(k));
       else await this.writeJson(k, keep);
     }

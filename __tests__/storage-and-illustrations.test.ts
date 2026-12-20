@@ -149,6 +149,22 @@ describe('AsyncStorageWorkoutRepository', () => {
     await expect(downgrade.migrateIfNeeded()).rejects.toBeInstanceOf(StorageSchemaError);
   });
 
+  it('keeps results with unparseable timestamps and retries after a failed migration', async () => {
+    const repo = make();
+    await repo.appendSessionResult(result('2020-01-01T00:00:00Z'));
+    await repo.appendSessionResult(result('not-a-date', { occurrenceId: 'bad' }));
+    expect((await repo.listSessionResults()).map((r) => r.occurrenceId)).toContain('bad');
+
+    let fail = true;
+    const flaky = make({
+      migrations: [{ toVersion: 1, run: async () => { if (fail) throw new Error('boom'); } }],
+    });
+    await expect(flaky.getProfile()).rejects.toThrow('boom');
+    fail = false;
+    expect(await flaky.getProfile()).toBeNull();
+    expect(await flaky.getSchemaVersion()).toBe(1);
+  });
+
   it('clearAll resets everything it owns but leaves foreign keys', async () => {
     const backend = createMemoryStorageBackend();
     await backend.setItem('other:key', 'x');

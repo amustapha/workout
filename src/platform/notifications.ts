@@ -14,6 +14,7 @@ const DEFAULT_CONTENT: ReminderContent = {
 };
 
 let webTimers: ReturnType<typeof setTimeout>[] = [];
+let scheduleGeneration = 0;
 
 function webNotificationApi(): typeof Notification | null {
   if (typeof globalThis === 'undefined' || !('Notification' in globalThis)) return null;
@@ -39,6 +40,7 @@ export async function requestReminderPermission(): Promise<boolean> {
 }
 
 export async function cancelSnackReminders(): Promise<void> {
+  scheduleGeneration += 1;
   webTimers.forEach(clearTimeout);
   webTimers = [];
   if (Platform.OS === 'web') return;
@@ -68,8 +70,10 @@ export async function scheduleSnackReminders(
   content: ReminderContent = DEFAULT_CONTENT,
 ): Promise<string[]> {
   await cancelSnackReminders();
+  const generation = scheduleGeneration;
   const slots = computeSnackReminderSlots(options);
   if (slots.length === 0 || !(await requestReminderPermission())) return [];
+  if (generation !== scheduleGeneration) return [];
 
   if (Platform.OS === 'web') {
     const api = webNotificationApi();
@@ -77,7 +81,11 @@ export async function scheduleSnackReminders(
     const now = new Date();
     webTimers = slots.map((slot) =>
       setTimeout(() => {
-        new api(content.title, { body: content.body });
+        try {
+          new api(content.title, { body: content.body });
+        } catch {
+          // Some browsers (e.g. mobile Chrome) forbid the constructor; skip silently.
+        }
       }, Math.min(msUntilNext(slot, now), 2_147_000_000)),
     );
     return slots;
