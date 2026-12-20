@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Linking, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { AppText, Banner, Button, Icon } from '../src/components/ui';
 import { CONTENT_MAX_WIDTH, useTheme, useThemedStyles, type Theme } from '../src/theme';
@@ -10,6 +10,7 @@ import { useWorkoutStore } from '../src/state/workout-store';
 export default function EmergencyScreen() {
   const router = useRouter();
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const styles = useThemedStyles(createStyles);
   const {
     profile,
@@ -64,10 +65,12 @@ export default function EmergencyScreen() {
     }
   };
 
+  const contentBottomPadding = t.space.xl + Math.max(insets.bottom, 0);
+
   if (isReviewMode) {
     return (
-      <SafeAreaView style={[styles.safe, { backgroundColor: t.colors.warningSoft }]} edges={['top', 'bottom', 'left', 'right']}>
-        <ScrollView contentContainerStyle={styles.content}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: t.colors.warningSoft }]} edges={['top', 'left', 'right']}>
+        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: contentBottomPadding }]}>
           <View style={[styles.card, { borderColor: t.colors.warningBorder }]} testID="offline-review-screen">
             <View style={[styles.badgeIcon, { backgroundColor: t.colors.warningSoft }]}>
               <Icon name="shield" size={30} color={t.colors.warning} />
@@ -107,8 +110,8 @@ export default function EmergencyScreen() {
   }
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: t.colors.emergencySoft }]} edges={['top', 'bottom', 'left', 'right']}>
-      <ScrollView contentContainerStyle={styles.content}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: t.colors.emergencySoft }]} edges={['top', 'left', 'right']}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: contentBottomPadding }]}>
         <View style={[styles.card, { borderColor: t.colors.emergency }]} testID="offline-emergency-screen">
           <AppText variant="eyebrow" style={{ color: t.colors.emergencyText }}>
             {isUrgentMode ? 'Urgent clinical stop' : 'Emergency hard stop · works offline'}

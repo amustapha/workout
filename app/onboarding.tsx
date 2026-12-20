@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Step1Goal } from '../src/components/onboarding/Step1Goal';
 import { Step2Body } from '../src/components/onboarding/Step2Body';
@@ -29,6 +29,7 @@ const TOTAL_STEPS = 7;
 
 export default function OnboardingScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { completeOnboarding, recordSafetyDecision } = useWorkoutStore();
   const styles = useThemedStyles(createStyles);
   const reduced = useReducedMotion();
@@ -181,7 +182,7 @@ export default function OnboardingScreen() {
     saving;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -320,20 +321,29 @@ export default function OnboardingScreen() {
           </FadeIn>
         </ScrollView>
 
-        <View style={styles.footer}>
+        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 0) }]}>
           <View style={styles.footerInner}>
             {step > 1 ? (
               <Button
                 label="Back"
                 icon="chevronLeft"
                 variant="outline"
+                numberOfLines={1}
                 onPress={() => goTo(step - 1)}
                 testID="onboarding-back-btn"
+                style={styles.compactBtn}
               />
             ) : null}
 
             {isOptionalStep ? (
-              <Button label="Skip" variant="ghost" onPress={handleSkip} testID="onboarding-skip-btn" />
+              <Button
+                label="Skip"
+                variant="ghost"
+                numberOfLines={1}
+                onPress={handleSkip}
+                testID="onboarding-skip-btn"
+                style={styles.compactBtn}
+              />
             ) : null}
 
             <Button
@@ -341,6 +351,7 @@ export default function OnboardingScreen() {
               iconRight={step === TOTAL_STEPS ? 'sparkle' : 'chevronRight'}
               disabled={primaryDisabled}
               loading={saving}
+              numberOfLines={1}
               haptic={step === TOTAL_STEPS ? 'success' : 'light'}
               onPress={step === TOTAL_STEPS ? () => void handleStartDay1() : handleNext}
               testID={step === TOTAL_STEPS ? 'onboarding-start-day-1-btn' : 'onboarding-next-btn'}
@@ -385,11 +396,12 @@ const createStyles = (t: Theme) =>
     footerInner: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 10,
+      gap: 8,
       padding: 14,
       maxWidth: CONTENT_MAX_WIDTH,
       width: '100%',
       alignSelf: 'center',
     },
-    primary: { flex: 1 },
+    compactBtn: { paddingHorizontal: 12 },
+    primary: { flex: 1, paddingHorizontal: 14 },
   });

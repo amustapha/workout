@@ -65,7 +65,11 @@ export function Step7Preview({ profile, safety, weekPlan }: Step7PreviewProps) {
             return (
               <FadeIn key={date} delay={idx * 50} style={styles.flex1}>
                 <View style={[styles.dayTile, isActive ? styles.dayActive : null]} testID={`preview-day-${idx}`}>
-                  <AppText variant="caption" style={{ color: isActive ? t.colors.onHeroMuted : t.colors.textMuted }}>
+                  <AppText
+                    variant="caption"
+                    numberOfLines={1}
+                    style={[styles.dayText, { color: isActive ? t.colors.onHeroMuted : t.colors.textMuted }]}
+                  >
                     {weekdayShort(date)}
                   </AppText>
                   {isActive ? (
@@ -73,7 +77,11 @@ export function Step7Preview({ profile, safety, weekPlan }: Step7PreviewProps) {
                   ) : (
                     <Icon name="moon" size={16} color={t.colors.textMuted} />
                   )}
-                  <AppText variant="caption" style={{ color: isActive ? t.colors.onHero : t.colors.textMuted }}>
+                  <AppText
+                    variant="caption"
+                    numberOfLines={1}
+                    style={[styles.dayText, { color: isActive ? t.colors.onHero : t.colors.textMuted }]}
+                  >
                     {summarizeDay(dayOccs)}
                   </AppText>
                 </View>
@@ -109,16 +117,18 @@ export function Step7Preview({ profile, safety, weekPlan }: Step7PreviewProps) {
 
 const createStyles = (t: Theme) =>
   StyleSheet.create({
-    weekStrip: { flexDirection: 'row', gap: 5 },
+    weekStrip: { flexDirection: 'row', gap: 4 },
     flex1: { flex: 1 },
     dayTile: {
       minHeight: 76,
       paddingVertical: 8,
+      paddingHorizontal: 2,
       borderRadius: t.radii.md,
       backgroundColor: t.colors.surfaceMuted,
       alignItems: 'center',
       justifyContent: 'center',
       gap: 4,
     },
+    dayText: { fontSize: 11, lineHeight: 15 },
     dayActive: { backgroundColor: t.colors.hero },
   });

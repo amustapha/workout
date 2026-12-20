@@ -52,7 +52,11 @@ export function WeekStrip({ dates, byDate, selectedDate, today, onSelect }: Week
             style={[styles.pill, isToday ? styles.today : null, selected ? styles.selected : null]}
             testID={`week-day-${date}`}
           >
-            <AppText variant="caption" style={{ color: selected ? t.colors.bg : t.colors.textSecondary }}>
+            <AppText
+              variant="caption"
+              numberOfLines={1}
+              style={[styles.dayLabel, { color: selected ? t.colors.bg : t.colors.textSecondary }]}
+            >
               {name}
             </AppText>
             <StatusDot status={dayStatus(occs)} isToday={isToday} />
@@ -70,7 +74,8 @@ const dotStyles = StyleSheet.create({
 
 const createStyles = (t: Theme) =>
   StyleSheet.create({
-    row: { flexDirection: 'row', gap: 6 },
+    row: { flexDirection: 'row', gap: 4 },
+    dayLabel: { fontSize: 11, lineHeight: 15 },
     pill: {
       flex: 1,
       minHeight: 60,
