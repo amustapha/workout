@@ -252,7 +252,7 @@ export const EXPANDED_SPECS: readonly VariantSpec[] = [
   },
   {
     id: 'hg_db_hip_thrust', name: 'Dumbbell Hip Thrust', pattern: 'hinge', tier: 'MIN', equipment: ['dumbbell', 'bench'], impact: 0, difficulty: 5,
-    posture: 'supine', floor: true, joints: { hip: 2, lumbar: 1 }, tags: ['pregnancy'],
+    posture: 'supine', floor: true, joints: { hip: 2, lumbar: 1 }, tags: ['pregnancy', 'no_floor_transition'],
     muscles: [['glutes', 'primary'], ['hamstrings', 'secondary'], ['quadriceps', 'secondary'], ['abs_obliques', 'stabilizer']],
     setup: ['Sit with upper back against a bench that cannot slide', 'Hold a dumbbell across the hips, feet flat'],
     steps: ['Drive through the heels to lift the hips level with the knees', 'Pause, then lower with control'],
@@ -292,7 +292,7 @@ export const EXPANDED_SPECS: readonly VariantSpec[] = [
   },
   {
     id: 'hg_bb_rdl', name: 'Barbell Romanian Deadlift', pattern: 'hinge', tier: 'GYM', equipment: ['barbell'], impact: 1, difficulty: 5,
-    posture: 'standing', joints: { hip: 2, lumbar: 2, knee: 1 }, tags: ['acute_lbp', 'heavy_axial_load'],
+    posture: 'standing', joints: { hip: 2, lumbar: 2, knee: 1 }, tags: ['acute_lbp', 'heavy_axial_load', 'htn', 'no_valsalva'],
     muscles: [['hamstrings', 'primary'], ['glutes', 'primary'], ['lower_back', 'secondary'], ['forearms_grip', 'stabilizer']],
     setup: ['Hold the bar at the thighs, feet hip-width, knees soft'],
     steps: ['Push the hips back, sliding the bar down the legs', 'Drive the hips forward to stand'],

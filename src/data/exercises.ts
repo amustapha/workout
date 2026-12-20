@@ -457,7 +457,7 @@ const SPECS: VariantSpec[] = [
 ];
 
 /**
- * Accessory work and facility-specific moves (pool): offered in the library and as swaps, but never
+ * Accessory work and facility-specific moves (pool, stairs): offered in the library and as swaps, but never
  * auto-programmed in place of a main movement that shares the same pattern.
  */
 export const OPT_IN_VARIANT_IDS: ReadonlySet<string> = new Set([
@@ -473,6 +473,7 @@ export const OPT_IN_VARIANT_IDS: ReadonlySet<string> = new Set([
   'ca_cable_crunch',
   'cy_calf_raise',
   'cd_water_walk',
+  'cd_stair_climb',
 ]);
 
 /** Variants that also serve as `balance` work in 65+ multicomponent plans. */

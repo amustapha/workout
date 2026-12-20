@@ -429,6 +429,9 @@ function variantMatchesSpecificEquipment(variant: MovementVariant, eq: Equipment
     if (r.includes('band') && !eq.hasBand) {
       return false;
     }
+    if (r === 'bench' && !eq.normalized.some((item) => item.includes('bench'))) {
+      return false;
+    }
     if (r.includes('anchor') && !eq.hasAnchor) {
       return false;
     }
