@@ -43,8 +43,10 @@ export function SafetyDrawer({
     onClose();
   };
 
+  if (!visible) return null;
+
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={close}>
+    <Modal visible animationType="slide" transparent onRequestClose={close}>
       <View style={styles.backdrop}>
         <SafeAreaView style={styles.sheet} edges={['bottom', 'left', 'right']} testID="safety-drawer">
           <ScrollView contentContainerStyle={styles.content}>

@@ -17,8 +17,10 @@ export interface ExerciseDetailModalProps {
 
 export function ExerciseDetailModal({ variantId, visible, onClose, onSwap, swapMessage }: ExerciseDetailModalProps) {
   const variant = variantId ? getVariantById(variantId) : undefined;
+  // Unmount fully when closed: a lingering web Modal portal can swallow taps.
+  if (!visible || !variant) return null;
   return (
-    <Modal visible={visible && Boolean(variant)} animationType="slide" onRequestClose={onClose} transparent={false}>
+    <Modal visible animationType="slide" onRequestClose={onClose} transparent={false}>
       <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']} testID="exercise-detail-modal">
         {variant ? (
           <ScrollView contentContainerStyle={styles.content}>
