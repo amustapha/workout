@@ -41,7 +41,8 @@ describe('exercise library', () => {
     expect(MOVEMENT_VARIANTS).toHaveLength(40);
     expect(ids.size).toBe(40);
     expect(MOVEMENT_VARIANTS.every((v) => v.version >= 1)).toBe(true);
-    expect(Object.isFrozen(MOVEMENT_VARIANTS[0])).toBe(true);
+    expect(Object.isFrozen(MOVEMENT_VARIANTS[0]?.muscleRoles[0])).toBe(true);
+    expect(Object.isFrozen(EXERCISE_EDGES[0]?.gate)).toBe(true);
   });
 
   it('covers all patterns, tiers, impacts, muscle groups and balance variants', () => {
@@ -80,6 +81,12 @@ describe('exercise library', () => {
     expect(hasCycle('regression')).toBe(false);
   });
 
+  it('never lists a pair as both progression and lateral swap', () => {
+    const key = (e: { fromVariantId: string; toVariantId: string }) => [e.fromVariantId, e.toVariantId].sort().join('|');
+    const prog = new Set(EXERCISE_EDGES.filter((e) => e.relation === 'progression').map(key));
+    expect(EXERCISE_EDGES.filter((e) => e.relation === 'lateral_swap').some((e) => prog.has(key(e)))).toBe(false);
+  });
+
   it('mirrors every progression with a regression and every swap symmetrically', () => {
     for (const e of EXERCISE_EDGES.filter((x) => x.relation === 'progression')) {
       expect(getRegressions(e.toVariantId).map((v) => v.id)).toContain(e.fromVariantId);
@@ -104,7 +111,7 @@ describe('exercise library', () => {
       const to = getVariantById(e.toVariantId);
       const caps = e.gate?.requiredCapabilities ?? [];
       if (to && to.impactTier >= 2) expect(caps).toContain('impact_cleared');
-      if (to?.contraindicationTags.includes('overhead') && to.pattern === 'push_v') {
+      if (to?.contraindicationTags.includes('overhead')) {
         expect(caps).toContain('overhead_cleared');
       }
     }
@@ -127,6 +134,7 @@ describe('exercise library', () => {
         expect(s.contraindicationTags).not.toContain('severe_knee_pain');
         expect(s.pattern).toBe(v.pattern);
         expect(s.id).not.toBe(v.id);
+        expect(s.difficultyScore).toBeLessThanOrEqual(v.difficultyScore);
       }
     }
     const jump = findSafeSubstitutes('sq_jump', { maxImpactTier: 1 }).map((v) => v.id);

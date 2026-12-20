@@ -71,7 +71,11 @@ export function findSafeSubstitutes(variantId: string, constraints: SubstituteCo
     maxImpactTier: Math.min(constraints.maxImpactTier, original.impactTier) as ImpactTier,
   };
   return MOVEMENT_VARIANTS.filter(
-    (v) => v.id !== variantId && v.pattern === original.pattern && isVariantAllowed(v, effective),
+    (v) =>
+      v.id !== variantId &&
+      v.pattern === original.pattern &&
+      v.difficultyScore <= original.difficultyScore &&
+      isVariantAllowed(v, effective),
   ).sort(
     (a, b) =>
       Math.abs(a.difficultyScore - original.difficultyScore) -

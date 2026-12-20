@@ -46,8 +46,15 @@ const MUSCLE_IDS: Partial<Record<MuscleDisplayGroup, string>> = {
 
 const BASE_STOP_IF = ['Sharp or joint pain', 'Dizziness, chest pressure, or unusual breathlessness'];
 
+function deepFreeze<T extends object>(value: T): T {
+  for (const child of Object.values(value)) {
+    if (child && typeof child === 'object') deepFreeze(child);
+  }
+  return Object.freeze(value);
+}
+
 function build(s: VariantSpec): MovementVariant {
-  return Object.freeze({
+  return deepFreeze({
     id: s.id,
     version: 1,
     name: s.name,
@@ -60,7 +67,7 @@ function build(s: VariantSpec): MovementVariant {
     requiresFloorTransition: s.floor ?? false,
     laterality: s.laterality ?? 'bilateral',
     jointStress: s.joints,
-    contraindicationTags: s.tags ?? [],
+    contraindicationTags: [...(s.tags ?? []), ...((s.joints.knee ?? 0) >= 2 ? ['severe_knee_pain'] : [])],
     muscleRoles: s.muscles.map(([displayGroup, role]) => ({
       muscleId: MUSCLE_IDS[displayGroup] ?? displayGroup,
       displayGroup,
@@ -87,7 +94,7 @@ const SPECS: VariantSpec[] = [
   {
     id: 'sq_chair_sit_to_stand', name: 'High Chair Sit-to-Stand (Hand-Assisted)', pattern: 'squat',
     tier: 'BW', equipment: ['sturdy chair'], impact: 1, difficulty: 1, posture: 'seated',
-    joints: { knee: 1, hip: 1 }, tags: ['severe_knee_pain'],
+    joints: { knee: 1, hip: 1 }, 
     muscles: [['quadriceps', 'primary'], ['glutes', 'primary'], ['hamstrings', 'secondary'], ['abs_obliques', 'stabilizer']],
     setup: ['Place a sturdy, non-rolling chair against a wall', 'Sit near the front edge, feet hip-width apart'],
     steps: ['Lean forward from the hips', 'Press through the feet and use hands on thighs or armrests to stand', 'Reach back and lower slowly to sit'],
@@ -117,7 +124,7 @@ const SPECS: VariantSpec[] = [
   },
   {
     id: 'sq_leg_press', name: 'Leg Press Machine', pattern: 'squat', tier: 'GYM', equipment: ['leg press machine'],
-    impact: 0, difficulty: 3, posture: 'seated', joints: { knee: 2, hip: 1 }, tags: ['severe_knee_pain'],
+    impact: 0, difficulty: 3, posture: 'seated', joints: { knee: 2, hip: 1 }, 
     muscles: [['quadriceps', 'primary'], ['glutes', 'primary'], ['hamstrings', 'secondary'], ['calves_shins', 'stabilizer']],
     setup: ['Adjust the seat so knees bend to about 90 degrees', 'Feet hip-width on the platform, lower back flat on pad'],
     steps: ['Press the platform away without locking the knees', 'Lower under control until knees are near 90 degrees'],
@@ -197,7 +204,7 @@ const SPECS: VariantSpec[] = [
   },
   {
     id: 'lg_split_squat_static', name: 'Static Split Squat (Rail Support)', pattern: 'lunge', tier: 'BW', impact: 1, difficulty: 2,
-    posture: 'standing', laterality: 'unilateral', joints: { knee: 2, hip: 2, ankle: 1 }, tags: ['severe_knee_pain'],
+    posture: 'standing', laterality: 'unilateral', joints: { knee: 2, hip: 2, ankle: 1 }, 
     muscles: [['quadriceps', 'primary'], ['glutes', 'primary'], ['hip_flexors_adductors', 'secondary'], ['abs_obliques', 'stabilizer']],
     setup: ['Stand holding a rail or wall', 'Take a long split stance with the back heel lifted'],
     steps: ['Lower the back knee straight down toward the floor', 'Press through the front heel to rise', 'Finish all reps, then switch legs'],
@@ -206,7 +213,7 @@ const SPECS: VariantSpec[] = [
   },
   {
     id: 'lg_reverse_lunge', name: 'Reverse Lunge', pattern: 'lunge', tier: 'MIN', equipment: ['dumbbells (optional)'], impact: 2, difficulty: 3,
-    posture: 'standing', laterality: 'alternating', joints: { knee: 2, hip: 2, ankle: 1 }, tags: ['severe_knee_pain', 'impact_restricted'],
+    posture: 'standing', laterality: 'alternating', joints: { knee: 2, hip: 2, ankle: 1 }, tags: ['impact_restricted'],
     muscles: [['quadriceps', 'primary'], ['glutes', 'primary'], ['hamstrings', 'secondary'], ['hip_flexors_adductors', 'stabilizer'], ['abs_obliques', 'stabilizer']],
     setup: ['Stand tall, feet hip-width', 'Hold weights at your sides if used'],
     steps: ['Step one foot back and lower the back knee toward the floor', 'Push through the front heel to return', 'Alternate sides'],
@@ -335,7 +342,7 @@ const SPECS: VariantSpec[] = [
   },
   {
     id: 'ca_forearm_plank', name: 'Forearm Plank', pattern: 'core_anti_ext', tier: 'BW', equipment: ['mat'], impact: 0, difficulty: 3, posture: 'prone',
-    floor: true, joints: { shoulder: 2, lumbar: 1 }, tags: ['no_floor_transition', 'wrist_pain'],
+    floor: true, joints: { shoulder: 2, lumbar: 1 }, tags: ['no_floor_transition'],
     muscles: [['abs_obliques', 'primary'], ['glutes', 'secondary'], ['front_shoulders', 'secondary'], ['lower_back', 'stabilizer'], ['rotator_cuff', 'stabilizer']],
     setup: ['Rest on forearms with elbows under shoulders', 'Legs extended, toes tucked'],
     steps: ['Lift the hips so the body forms a straight line', 'Brace and breathe through the hold'],

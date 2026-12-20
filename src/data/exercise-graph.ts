@@ -12,6 +12,13 @@ function gate(extra?: Partial<ExerciseEdgeGate>, caps?: CapabilityFlag[]): Exerc
   };
 }
 
+function deepFreeze<T extends object>(value: T): T {
+  for (const child of Object.values(value)) {
+    if (child && typeof child === 'object') deepFreeze(child);
+  }
+  return Object.freeze(value);
+}
+
 const IMPACT: CapabilityFlag[] = ['impact_cleared'];
 const OVERHEAD: CapabilityFlag[] = ['overhead_cleared'];
 const HOLD = { minReps: undefined, minSeconds: 30 };
@@ -40,7 +47,7 @@ const PROGRESSIONS: ReadonlyArray<readonly [string, string, ExerciseEdgeGate]> =
   // push vertical
   ['pv_seated_wall_slide', 'pv_seated_db_press', gate({ minReps: 8 }, OVERHEAD)],
   // pull vertical
-  ['pu_seated_band_pulldown', 'pu_lat_pulldown', gate()],
+  ['pu_seated_band_pulldown', 'pu_lat_pulldown', gate({}, OVERHEAD)],
   // core
   ['ca_supine_heel_slide', 'ca_wall_plank', gate(HOLD)],
   ['ca_wall_plank', 'ca_forearm_plank', gate(HOLD, ['floor_ok'])],
@@ -58,16 +65,12 @@ const PROGRESSIONS: ReadonlyArray<readonly [string, string, ExerciseEdgeGate]> =
 
 /** Symmetric same-rung swaps (emitted in both directions, no gate). */
 const SWAPS: ReadonlyArray<readonly [string, string]> = [
-  ['pl_standing_w_squeeze', 'pl_seated_band_row'],
-  ['cd_recumbent_bike', 'cd_arm_ergometer'],
   ['cd_seated_march', 'cd_arm_ergometer'],
-  ['cd_flat_walk', 'cd_recumbent_bike'],
   ['mb_seated_cat_cow', 'mb_seated_thoracic_turn'],
   ['mb_pursed_lip_breathing', 'mb_box_breathing'],
-  ['ca_supine_heel_slide', 'ca_wall_plank'],
 ];
 
-export const EXERCISE_EDGES: readonly ExerciseEdge[] = Object.freeze([
+export const EXERCISE_EDGES: readonly ExerciseEdge[] = deepFreeze([
   ...PROGRESSIONS.map(([fromVariantId, toVariantId, g]) => ({
     fromVariantId,
     toVariantId,
