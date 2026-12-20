@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Animated } from 'react-native';
 import { Tabs } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, type IconName } from '../../src/components/ui/Icon';
 import { SPRING, USE_NATIVE_DRIVER, useReducedMotion, useTheme } from '../../src/theme';
 
@@ -22,8 +23,11 @@ function TabIcon({ name, color, focused }: { name: IconName; color: string; focu
   );
 }
 
+const TAB_BAR_CONTENT_HEIGHT = 68;
+
 export default function TabsLayout() {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   return (
     <Tabs
       screenOptions={{
@@ -36,8 +40,9 @@ export default function TabsLayout() {
         tabBarStyle: {
           backgroundColor: t.colors.surface,
           borderTopColor: t.colors.border,
-          minHeight: 64,
+          height: TAB_BAR_CONTENT_HEIGHT + insets.bottom,
           paddingTop: 6,
+          paddingBottom: insets.bottom + 6,
         },
       }}
     >

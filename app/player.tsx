@@ -417,7 +417,7 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
             accessibilityLabel="Stop. Not feeling well"
             onPress={openDrawer}
             testID="player-stop"
-            style={s.grow}
+            style={s.fullRow}
           />
         </View>
       </View>
@@ -481,4 +481,5 @@ const createStyles = (t: Theme) =>
       alignSelf: 'center',
     },
     grow: { flexGrow: 1, flexBasis: 140 },
+    fullRow: { flexGrow: 1, flexBasis: '100%' },
   });
