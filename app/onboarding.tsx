@@ -1,13 +1,5 @@
-import { useMemo, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Step1Goal } from '../src/components/onboarding/Step1Goal';
@@ -17,7 +9,7 @@ import { Step4EquipmentJoints } from '../src/components/onboarding/Step4Equipmen
 import { Step5Stamina } from '../src/components/onboarding/Step5Stamina';
 import { Step6Safety, type BooleanTriageKey } from '../src/components/onboarding/Step6Safety';
 import { Step7Preview } from '../src/components/onboarding/Step7Preview';
-import { COLORS } from '../src/components/onboarding/theme';
+import { AppText, Button, FadeIn } from '../src/components/ui';
 import type { ConditionFlag, Joint, TimeWindow } from '../src/domain/types';
 import {
   canGenerateWorkout,
@@ -31,13 +23,18 @@ import {
   type SafetyTriageAnswers,
 } from '../src/engine';
 import { useWorkoutStore } from '../src/state/workout-store';
+import { CONTENT_MAX_WIDTH, useReducedMotion, useThemedStyles, type Theme } from '../src/theme';
 
 const TOTAL_STEPS = 7;
 
 export default function OnboardingScreen() {
   const router = useRouter();
   const { completeOnboarding, recordSafetyDecision } = useWorkoutStore();
+  const styles = useThemedStyles(createStyles);
+  const reduced = useReducedMotion();
   const [step, setStep] = useState(1);
+  const [direction, setDirection] = useState<1 | -1>(1);
+  const progress = useRef(new Animated.Value(1 / TOTAL_STEPS)).current;
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState<OnboardingDraft>(() => createDefaultOnboardingDraft());
 
@@ -135,7 +132,7 @@ export default function OnboardingScreen() {
     if (step === 5) {
       setDraft((prev) => ({ ...prev, staminaSkipped: true }));
     }
-    setStep((s) => Math.min(TOTAL_STEPS, s + 1));
+    goTo(step + 1);
   };
 
   const handleNext = () => {
@@ -145,7 +142,7 @@ export default function OnboardingScreen() {
     if (step === 6 && !canAdvanceFromStep6) {
       return;
     }
-    setStep((s) => Math.min(TOTAL_STEPS, s + 1));
+    goTo(step + 1);
   };
 
   const handleStartDay1 = async () => {
@@ -159,11 +156,24 @@ export default function OnboardingScreen() {
     }
   };
 
-  const progressPct = Math.round((step / TOTAL_STEPS) * 100);
+  useEffect(() => {
+    const to = step / TOTAL_STEPS;
+    if (reduced) {
+      progress.setValue(to);
+      return;
+    }
+    Animated.timing(progress, { toValue: to, duration: 420, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+  }, [progress, reduced, step]);
+  const progressWidth = progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] });
+
+  const goTo = (next: number) => {
+    setDirection(next >= step ? 1 : -1);
+    setStep(Math.min(TOTAL_STEPS, Math.max(1, next)));
+  };
 
   let primaryLabel = 'Continue';
   if (step === TOTAL_STEPS) {
-    primaryLabel = saving ? 'Saving plan...' : 'Start Day 1';
+    primaryLabel = saving ? 'Saving your plan…' : 'Start Day 1';
   }
   const primaryDisabled =
     (step === 2 && !step2Validation.valid) ||
@@ -178,27 +188,34 @@ export default function OnboardingScreen() {
       >
         <View style={styles.header}>
           <View style={styles.headerRow}>
-            <Text style={styles.stepLabel} testID="onboarding-step-label">
+            <AppText variant="label" color="textMuted" testID="onboarding-step-label">
               Step {step} of {TOTAL_STEPS}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
+            </AppText>
+            <Button
+              label="Emergency help"
+              icon="phone"
+              variant="dangerSoft"
+              size="sm"
+              haptic="warning"
               onPress={() => router.push('/emergency')}
-              style={styles.emergencyLink}
               testID="onboarding-emergency-shortcut"
-            >
-              <Text style={styles.emergencyLinkText}>Emergency Help</Text>
-            </Pressable>
+            />
           </View>
-          <View style={styles.progressTrack} accessibilityRole="progressbar">
-            <View style={[styles.progressFill, { width: `${progressPct}%` }]} />
+          <View
+            style={styles.progressTrack}
+            accessibilityRole="progressbar"
+            accessibilityValue={{ min: 1, max: TOTAL_STEPS, now: step }}
+          >
+            <Animated.View style={[styles.progressFill, { width: progressWidth }]} />
           </View>
         </View>
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
+          <FadeIn key={step} offset={0} offsetX={direction * 28}>
           {step === 1 ? (
             <Step1Goal
               goalPrimary={draft.goalPrimary}
@@ -300,154 +317,79 @@ export default function OnboardingScreen() {
           {step === 7 ? (
             <Step7Preview profile={profile} safety={decision} weekPlan={previewPlan} />
           ) : null}
+          </FadeIn>
         </ScrollView>
 
         <View style={styles.footer}>
-          {step > 1 ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setStep((s) => Math.max(1, s - 1))}
-              style={styles.secondaryBtn}
-              testID="onboarding-back-btn"
-            >
-              <Text style={styles.secondaryBtnText}>Back</Text>
-            </Pressable>
-          ) : null}
+          <View style={styles.footerInner}>
+            {step > 1 ? (
+              <Button
+                label="Back"
+                icon="chevronLeft"
+                variant="outline"
+                onPress={() => goTo(step - 1)}
+                testID="onboarding-back-btn"
+              />
+            ) : null}
 
-          {isOptionalStep ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={handleSkip}
-              style={styles.skipBtn}
-              testID="onboarding-skip-btn"
-            >
-              <Text style={styles.skipBtnText}>Skip</Text>
-            </Pressable>
-          ) : null}
+            {isOptionalStep ? (
+              <Button label="Skip" variant="ghost" onPress={handleSkip} testID="onboarding-skip-btn" />
+            ) : null}
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: primaryDisabled }}
-            disabled={primaryDisabled}
-            onPress={step === TOTAL_STEPS ? () => void handleStartDay1() : handleNext}
-            style={[styles.primaryBtn, primaryDisabled && styles.primaryBtnDisabled]}
-            testID={step === TOTAL_STEPS ? 'onboarding-start-day-1-btn' : 'onboarding-next-btn'}
-          >
-            <Text style={styles.primaryBtnText}>{primaryLabel}</Text>
-          </Pressable>
+            <Button
+              label={primaryLabel}
+              iconRight={step === TOTAL_STEPS ? 'sparkle' : 'chevronRight'}
+              disabled={primaryDisabled}
+              loading={saving}
+              haptic={step === TOTAL_STEPS ? 'success' : 'light'}
+              onPress={step === TOTAL_STEPS ? () => void handleStartDay1() : handleNext}
+              testID={step === TOTAL_STEPS ? 'onboarding-start-day-1-btn' : 'onboarding-next-btn'}
+              style={styles.primary}
+            />
+          </View>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
-  flex: {
-    flex: 1,
-  },
-  header: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 12,
-    backgroundColor: COLORS.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.borderSubtle,
-    gap: 8,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  stepLabel: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-  },
-  emergencyLink: {
-    minHeight: 36,
-    paddingHorizontal: 10,
-    justifyContent: 'center',
-  },
-  emergencyLinkText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.emergencyRed,
-  },
-  progressTrack: {
-    height: 6,
-    borderRadius: 999,
-    backgroundColor: COLORS.surfaceMuted,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 999,
-    backgroundColor: COLORS.primaryBorder,
-  },
-  scrollContent: {
-    padding: 20,
-    paddingBottom: 32,
-    maxWidth: 680,
-    width: '100%',
-    alignSelf: 'center',
-  },
-  footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    backgroundColor: COLORS.surface,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderSubtle,
-  },
-  secondaryBtn: {
-    minHeight: 48,
-    paddingHorizontal: 16,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  secondaryBtnText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: COLORS.text,
-  },
-  skipBtn: {
-    minHeight: 48,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  skipBtnText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
-  primaryBtn: {
-    flex: 1,
-    minHeight: 48,
-    paddingHorizontal: 20,
-    borderRadius: 10,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryBtnDisabled: {
-    opacity: 0.45,
-  },
-  primaryBtnText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-});
+const createStyles = (t: Theme) =>
+  StyleSheet.create({
+    safe: { flex: 1, backgroundColor: t.colors.bg },
+    flex: { flex: 1 },
+    header: {
+      paddingHorizontal: t.space.xl,
+      paddingTop: t.space.md,
+      paddingBottom: t.space.md,
+      gap: 10,
+      maxWidth: CONTENT_MAX_WIDTH,
+      width: '100%',
+      alignSelf: 'center',
+    },
+    headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    progressTrack: { height: 10, borderRadius: 999, backgroundColor: t.colors.surfaceSunken, overflow: 'hidden' },
+    progressFill: { height: '100%', borderRadius: 999, backgroundColor: t.colors.primary },
+    scrollContent: {
+      padding: t.space.xl,
+      paddingBottom: 32,
+      maxWidth: CONTENT_MAX_WIDTH,
+      width: '100%',
+      alignSelf: 'center',
+    },
+    footer: {
+      backgroundColor: t.colors.surface,
+      borderTopLeftRadius: t.radii.xxl,
+      borderTopRightRadius: t.radii.xxl,
+      boxShadow: `0px -6px 20px ${t.colors.shadow}`,
+    },
+    footerInner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      padding: 14,
+      maxWidth: CONTENT_MAX_WIDTH,
+      width: '100%',
+      alignSelf: 'center',
+    },
+    primary: { flex: 1 },
+  });

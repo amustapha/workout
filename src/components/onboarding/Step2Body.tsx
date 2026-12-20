@@ -1,8 +1,10 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { StyleSheet, TextInput, View } from 'react-native';
 import type { PreferredUnit } from '../../domain/types';
 import { cmToFeetInches, feetInchesToCm, kgToLb, lbToKg } from '../../domain/units';
-import { COLORS, onboardingSharedStyles as s } from './theme';
+import { useTheme, useThemedStyles, type Theme } from '../../theme';
+import { AppText, Banner, IconButton, Segmented, ToggleRow } from '../ui';
+import { StepIntro, stepStyles as ss } from './StepIntro';
 
 export interface Step2BodyProps {
   ageYears: number;
@@ -59,6 +61,8 @@ export function Step2Body({
   onChangeHeightImperial,
   onChangeDisplayWeight,
 }: Step2BodyProps) {
+  const t = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [ageText, setAgeText] = useState(String(ageYears));
   const [weightText, setWeightText] = useState(String(weightInput));
   const [cmText, setCmText] = useState(heightCmInput ? String(heightCmInput) : '');
@@ -110,99 +114,89 @@ export function Step2Body({
   };
 
   const hideWeightOnDaily = !displayWeight;
+  const weightUnit = preferredUnit === 'imperial' ? 'lb' : 'kg';
+
+  const bumpAge = (d: 1 | -1) => {
+    const next = Math.max(1, Math.round((parsePositiveNumber(ageText) ?? ageYears ?? 30) + d));
+    setAgeText(String(next));
+    onChangeAge(next);
+  };
+  const bumpWeight = (d: 1 | -1) => {
+    const next = Math.max(1, round1((parsePositiveNumber(weightText) ?? weightInput ?? 70) + d));
+    setWeightText(String(next));
+    onChangeWeight(next);
+  };
 
   return (
-    <View style={s.section}>
-      <Text style={s.heading}>Age &amp; body basics</Text>
-      <Text style={s.lead}>Used strictly for joint-impact limits and equipment safety — never judgment.</Text>
+    <View style={ss.section}>
+      <StepIntro
+        icon="scale"
+        tint={3}
+        title="A little about you"
+        lead="Used only to keep impact and effort safe for your joints — never to judge."
+      />
 
-      <View style={styles.unitRow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ selected: preferredUnit === 'metric' }}
-          onPress={() => handleSwitchUnit('metric')}
-          style={[s.chip, styles.unitChip, preferredUnit === 'metric' && s.chipSelected]}
-          testID="unit-metric"
-        >
-          <Text style={[s.chipText, preferredUnit === 'metric' && s.chipTextSelected]}>Metric (kg / cm)</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ selected: preferredUnit === 'imperial' }}
-          onPress={() => handleSwitchUnit('imperial')}
-          style={[s.chip, styles.unitChip, preferredUnit === 'imperial' && s.chipSelected]}
-          testID="unit-imperial"
-        >
-          <Text style={[s.chipText, preferredUnit === 'imperial' && s.chipTextSelected]}>Imperial (lb / ft-in)</Text>
-        </Pressable>
-      </View>
+      <Segmented<PreferredUnit>
+        accessibilityLabel="Units"
+        value={preferredUnit}
+        onChange={handleSwitchUnit}
+        options={[
+          { id: 'metric', label: 'Metric', hint: 'kg · cm', testID: 'unit-metric' },
+          { id: 'imperial', label: 'Imperial', hint: 'lb · ft-in', testID: 'unit-imperial' },
+        ]}
+      />
 
-      <View style={styles.field}>
-        <Text style={s.subHeading}>Age (years)</Text>
-        <TextInput
-          accessibilityLabel="Age in years"
-          keyboardType="number-pad"
-          value={ageText}
-          onChangeText={(txt) => {
-            setAgeText(txt);
-            const parsed = parsePositiveNumber(txt);
-            onChangeAge(parsed ?? Number.NaN);
-          }}
-          placeholder="35"
-          style={s.input}
-          testID="input-age"
-        />
-        {ageError ? (
-          <Text style={styles.errorText} testID="error-age">
-            {ageError}
-          </Text>
-        ) : null}
-      </View>
-
-      <View style={styles.field}>
-        <Text style={s.subHeading}>
-          Weight ({preferredUnit === 'imperial' ? 'lb' : 'kg'})
-        </Text>
-        <TextInput
-          accessibilityLabel={`Weight in ${preferredUnit === 'imperial' ? 'pounds' : 'kilograms'}`}
-          keyboardType="decimal-pad"
-          value={weightText}
-          onChangeText={(txt) => {
-            setWeightText(txt);
-            const parsed = parsePositiveNumber(txt);
-            onChangeWeight(parsed ?? Number.NaN);
-          }}
-          placeholder={preferredUnit === 'imperial' ? '165' : '75'}
-          style={s.input}
-          testID="input-weight"
-        />
-        {weightError ? (
-          <Text style={styles.errorText} testID="error-weight">
-            {weightError}
-          </Text>
-        ) : null}
-      </View>
-
-      <View style={styles.toggleCard}>
-        <View style={styles.toggleTextCol}>
-          <Text style={s.cardTitle}>Hide my weight on daily screens</Text>
-          <Text style={s.helperText}>
-            On by default. Your weight stays private in settings and is only used for safety checks.
-          </Text>
+      <Field label="Age" error={ageError} errorTestID="error-age">
+        <View style={styles.stepperRow}>
+          <IconButton icon="minus" label="Decrease age" onPress={() => bumpAge(-1)} tone="muted" testID="age-minus" />
+          <TextInput
+            accessibilityLabel="Age in years"
+            keyboardType="number-pad"
+            value={ageText}
+            onChangeText={(txt) => {
+              setAgeText(txt);
+              const parsed = parsePositiveNumber(txt);
+              onChangeAge(parsed ?? Number.NaN);
+            }}
+            placeholder="35"
+            placeholderTextColor={t.colors.textMuted}
+            style={[styles.input, styles.centerInput]}
+            testID="input-age"
+          />
+          <IconButton icon="plus" label="Increase age" onPress={() => bumpAge(1)} tone="muted" testID="age-plus" />
         </View>
-        <Switch
-          accessibilityLabel="Hide my weight on daily screens"
-          value={hideWeightOnDaily}
-          onValueChange={(hide) => onChangeDisplayWeight(!hide)}
-          trackColor={{ false: COLORS.border, true: COLORS.primaryBorder }}
-          testID="toggle-hide-weight"
-        />
-      </View>
+      </Field>
 
-      <View style={styles.field}>
-        <Text style={s.subHeading}>
-          Height — optional ({preferredUnit === 'imperial' ? 'ft / in' : 'cm'})
-        </Text>
+      <Field label={`Weight (${weightUnit})`} error={weightError} errorTestID="error-weight">
+        <View style={styles.stepperRow}>
+          <IconButton icon="minus" label="Decrease weight" onPress={() => bumpWeight(-1)} tone="muted" testID="weight-minus" />
+          <TextInput
+            accessibilityLabel={`Weight in ${preferredUnit === 'imperial' ? 'pounds' : 'kilograms'}`}
+            keyboardType="decimal-pad"
+            value={weightText}
+            onChangeText={(txt) => {
+              setWeightText(txt);
+              const parsed = parsePositiveNumber(txt);
+              onChangeWeight(parsed ?? Number.NaN);
+            }}
+            placeholder={preferredUnit === 'imperial' ? '165' : '75'}
+            placeholderTextColor={t.colors.textMuted}
+            style={[styles.input, styles.centerInput]}
+            testID="input-weight"
+          />
+          <IconButton icon="plus" label="Increase weight" onPress={() => bumpWeight(1)} tone="muted" testID="weight-plus" />
+        </View>
+      </Field>
+
+      <ToggleRow
+        title="Hide my weight on daily screens"
+        subtitle="On by default. Your weight stays private and is only used for safety checks."
+        value={hideWeightOnDaily}
+        onValueChange={(hide) => onChangeDisplayWeight(!hide)}
+        testID="toggle-hide-weight"
+      />
+
+      <Field label={`Height — optional (${preferredUnit === 'imperial' ? 'ft / in' : 'cm'})`}>
         {preferredUnit === 'metric' ? (
           <TextInput
             accessibilityLabel="Height in centimeters"
@@ -213,11 +207,12 @@ export function Step2Body({
               onChangeHeightCm(parsePositiveNumber(txt));
             }}
             placeholder="Optional, e.g. 175"
-            style={s.input}
+            placeholderTextColor={t.colors.textMuted}
+            style={styles.input}
             testID="input-height-cm"
           />
         ) : (
-          <View style={styles.imperialRow}>
+          <View style={styles.stepperRow}>
             <TextInput
               accessibilityLabel="Height feet"
               keyboardType="number-pad"
@@ -229,7 +224,8 @@ export function Step2Body({
                 onChangeHeightImperial(f, Number.isFinite(i) && i >= 0 ? i : 0);
               }}
               placeholder="ft (e.g. 5)"
-              style={[s.input, styles.imperialInput]}
+              placeholderTextColor={t.colors.textMuted}
+              style={[styles.input, styles.flex1]}
               testID="input-height-ft"
             />
             <TextInput
@@ -243,58 +239,68 @@ export function Step2Body({
                 onChangeHeightImperial(f, Number.isFinite(i) && i >= 0 ? i : 0);
               }}
               placeholder="in (e.g. 10)"
-              style={[s.input, styles.imperialInput]}
+              placeholderTextColor={t.colors.textMuted}
+              style={[styles.input, styles.flex1]}
               testID="input-height-in"
             />
           </View>
         )}
-      </View>
+      </Field>
 
-      <View style={s.infoBanner}>
-        <Text style={s.infoBannerText}>
-          Why we ask: Weight helps protect your knees and ankles from premature high-impact jumps and reminds you to verify chair or bench load ratings.
-        </Text>
-      </View>
+      <Banner
+        tone="safety"
+        title="Why we ask"
+        lines={[
+          'Weight helps protect your knees and ankles from high-impact jumps too early, and reminds you to check chair or bench load ratings.',
+        ]}
+      />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  unitRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  unitChip: {
-    flex: 1,
-  },
-  field: {
-    gap: 6,
-  },
-  imperialRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  imperialInput: {
-    flex: 1,
-  },
-  toggleCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.borderSubtle,
-    backgroundColor: COLORS.surface,
-  },
-  toggleTextCol: {
-    flex: 1,
-    gap: 2,
-  },
-  errorText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.warningText,
-  },
-});
+function Field({
+  label,
+  error,
+  errorTestID,
+  children,
+}: {
+  label: string;
+  error?: string;
+  errorTestID?: string;
+  children: ReactNode;
+}) {
+  return (
+    <View style={fieldStyles.field}>
+      <AppText variant="label">{label}</AppText>
+      {children}
+      {error ? (
+        <AppText variant="caption" color="warning" testID={errorTestID}>
+          {error}
+        </AppText>
+      ) : null}
+    </View>
+  );
+}
+
+const fieldStyles = StyleSheet.create({ field: { gap: 8 } });
+
+const createStyles = (t: Theme) =>
+  StyleSheet.create({
+    stepperRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    input: {
+      flex: 1,
+      flexBasis: 0,
+      minWidth: 0,
+      minHeight: 52,
+      paddingHorizontal: 14,
+      borderRadius: t.radii.md,
+      borderWidth: 2,
+      borderColor: t.colors.border,
+      backgroundColor: t.colors.surface,
+      color: t.colors.text,
+      fontFamily: t.fonts.bold,
+      fontSize: 18,
+    },
+    centerInput: { textAlign: 'center' },
+    flex1: { flex: 1 },
+  });

@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import {
   deriveCapacityTier,
   type BriskWalkOption,
@@ -6,7 +6,9 @@ import {
   type TwoFlightsStairsOption,
   type WeeklyActivityOption,
 } from '../../engine';
-import { COLORS, onboardingSharedStyles as s } from './theme';
+import { useTheme, useThemedStyles, type Theme } from '../../theme';
+import { AppText, Chip, Icon } from '../ui';
+import { StepIntro, SubHeading, stepStyles as s } from './StepIntro';
 
 const WALK_OPTIONS: ReadonlyArray<{ id: BriskWalkOption; label: string }> = [
   { id: 'under_5', label: 'Under 5 min' },
@@ -35,12 +37,12 @@ const DEFAULT_BASELINE: StaminaBaselineInput = {
   weeklyActivity: 'light_1_2',
 };
 
-const TIER_LABELS: Record<number, string> = {
-  0: 'T0 · Gentle familiarization',
-  1: 'T1 · Stamina builder',
-  2: 'T2 · Steady foundation',
-  3: 'T3 · Trained conditioning',
-  4: 'T4 · High-capacity athlete',
+const TIER_LABELS: Record<number, { name: string; blurb: string }> = {
+  0: { name: 'Gentle start', blurb: 'We’ll ease in with short, comfortable sessions.' },
+  1: { name: 'Stamina builder', blurb: 'Steady steps to feel less winded, week by week.' },
+  2: { name: 'Steady foundation', blurb: 'A solid base — we’ll mix strength and cardio.' },
+  3: { name: 'Trained', blurb: 'You’re ready for fuller sessions and some intervals.' },
+  4: { name: 'High capacity', blurb: 'Plenty in the tank — challenging work unlocked.' },
 };
 
 export interface Step5StaminaProps {
@@ -49,107 +51,102 @@ export interface Step5StaminaProps {
   onChangeBaseline: (baseline: StaminaBaselineInput) => void;
 }
 
-export function Step5Stamina({
-  staminaSkipped,
-  staminaBaseline,
-  onChangeBaseline,
-}: Step5StaminaProps) {
+export function Step5Stamina({ staminaSkipped, staminaBaseline, onChangeBaseline }: Step5StaminaProps) {
+  const t = useTheme();
+  const styles = useThemedStyles(createStyles);
   const current = staminaBaseline ?? DEFAULT_BASELINE;
   const tier = deriveCapacityTier(staminaBaseline, staminaSkipped);
+  const tierInfo = TIER_LABELS[tier] ?? TIER_LABELS[0];
 
   return (
     <View style={s.section}>
-      <Text style={s.heading}>Stamina baseline (optional)</Text>
-      <Text style={s.lead}>
-        Three quick taps set your starting pace — or tap Skip to start with gentle familiarization.
-      </Text>
+      <StepIntro
+        icon="walk"
+        tint={2}
+        title="How’s your stamina?"
+        lead="Three quick taps set your starting pace — or skip and we’ll start gently."
+      />
 
-      <Text style={s.subHeading}>1. How long can you walk briskly on flat ground?</Text>
+      <SubHeading>1. How long can you walk briskly on flat ground?</SubHeading>
       <View style={s.chipRow}>
-        {WALK_OPTIONS.map((opt) => {
-          const selected = !staminaSkipped && staminaBaseline?.briskWalk === opt.id;
-          return (
-            <Pressable
-              key={opt.id}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              onPress={() => onChangeBaseline({ ...current, briskWalk: opt.id })}
-              style={[s.chip, selected && s.chipSelected]}
-              testID={`stamina-walk-${opt.id}`}
-            >
-              <Text style={[s.chipText, selected && s.chipTextSelected]}>{opt.label}</Text>
-            </Pressable>
-          );
-        })}
+        {WALK_OPTIONS.map((opt) => (
+          <Chip
+            key={opt.id}
+            label={opt.label}
+            role="radio"
+            selected={!staminaSkipped && staminaBaseline?.briskWalk === opt.id}
+            onPress={() => onChangeBaseline({ ...current, briskWalk: opt.id })}
+            testID={`stamina-walk-${opt.id}`}
+          />
+        ))}
       </View>
 
-      <Text style={s.subHeading}>2. How do 2 flights of stairs feel?</Text>
+      <SubHeading>2. How do two flights of stairs feel?</SubHeading>
       <View style={s.chipRow}>
-        {STAIRS_OPTIONS.map((opt) => {
-          const selected = !staminaSkipped && staminaBaseline?.twoFlightsStairs === opt.id;
-          return (
-            <Pressable
-              key={opt.id}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              onPress={() => onChangeBaseline({ ...current, twoFlightsStairs: opt.id })}
-              style={[s.chip, selected && s.chipSelected]}
-              testID={`stamina-stairs-${opt.id}`}
-            >
-              <Text style={[s.chipText, selected && s.chipTextSelected]}>{opt.label}</Text>
-            </Pressable>
-          );
-        })}
+        {STAIRS_OPTIONS.map((opt) => (
+          <Chip
+            key={opt.id}
+            label={opt.label}
+            role="radio"
+            selected={!staminaSkipped && staminaBaseline?.twoFlightsStairs === opt.id}
+            onPress={() => onChangeBaseline({ ...current, twoFlightsStairs: opt.id })}
+            testID={`stamina-stairs-${opt.id}`}
+          />
+        ))}
       </View>
 
-      <Text style={s.subHeading}>3. Current weekly exercise frequency</Text>
+      <SubHeading>3. How often do you exercise now?</SubHeading>
       <View style={s.chipRow}>
-        {ACTIVITY_OPTIONS.map((opt) => {
-          const selected = !staminaSkipped && staminaBaseline?.weeklyActivity === opt.id;
-          return (
-            <Pressable
-              key={opt.id}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              onPress={() => onChangeBaseline({ ...current, weeklyActivity: opt.id })}
-              style={[s.chip, selected && s.chipSelected]}
-              testID={`stamina-activity-${opt.id}`}
-            >
-              <Text style={[s.chipText, selected && s.chipTextSelected]}>{opt.label}</Text>
-            </Pressable>
-          );
-        })}
+        {ACTIVITY_OPTIONS.map((opt) => (
+          <Chip
+            key={opt.id}
+            label={opt.label}
+            role="radio"
+            selected={!staminaSkipped && staminaBaseline?.weeklyActivity === opt.id}
+            onPress={() => onChangeBaseline({ ...current, weeklyActivity: opt.id })}
+            testID={`stamina-activity-${opt.id}`}
+          />
+        ))}
       </View>
 
-      <View style={styles.tierBox}>
-        <Text style={styles.tierLabel}>Starting capacity tier</Text>
-        <Text style={styles.tierValue} testID="stamina-tier-preview">
-          {TIER_LABELS[tier] ?? 'T0 · Gentle familiarization'}
-        </Text>
+      <View style={styles.tierBox} accessibilityLiveRegion="polite">
+        <View style={styles.tierIcon}>
+          <Icon name="sparkle" size={22} color={t.colors.onAccent} />
+        </View>
+        <View style={styles.flex1}>
+          <AppText variant="eyebrow" color="onPrimarySoft">
+            Your starting level
+          </AppText>
+          <AppText variant="heading" color="onPrimarySoft" testID="stamina-tier-preview">
+            {tierInfo?.name ?? 'Gentle start'}
+          </AppText>
+          <AppText variant="small" color="onPrimarySoft">
+            {tierInfo?.blurb ?? ''}
+          </AppText>
+        </View>
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  tierBox: {
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.primaryBorder,
-    backgroundColor: COLORS.primarySoft,
-    gap: 2,
-    marginTop: 6,
-  },
-  tierLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-    textTransform: 'uppercase',
-  },
-  tierValue: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: COLORS.primary,
-  },
-});
+const createStyles = (t: Theme) =>
+  StyleSheet.create({
+    tierBox: {
+      flexDirection: 'row',
+      gap: 12,
+      alignItems: 'center',
+      padding: 16,
+      borderRadius: t.radii.xl,
+      backgroundColor: t.colors.primarySoft,
+      marginTop: 6,
+    },
+    tierIcon: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: t.colors.accent,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    flex1: { flex: 1, gap: 2 },
+  });

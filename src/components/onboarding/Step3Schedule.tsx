@@ -1,28 +1,32 @@
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 import type { SessionFormat, TimeWindow } from '../../domain/types';
-import { onboardingSharedStyles as s } from './theme';
+import { useTheme, useThemedStyles, type Theme } from '../../theme';
+import { AppText, Chip, ChoiceCard, type IconName } from '../ui';
+import { StepIntro, SubHeading, stepStyles as s } from './StepIntro';
 
 interface FormatOption {
   id: SessionFormat;
   title: string;
   subtitle: string;
+  icon: IconName;
+  tint: 0 | 1 | 2 | 3;
 }
 
 const FORMAT_OPTIONS: readonly FormatOption[] = [
-  { id: 'snacks_5m', title: '5-min snacks ×4–5/day', subtitle: 'Short office-safe bursts spaced through the day' },
-  { id: 'short_10m', title: '10 min', subtitle: 'Quick focused daily routine' },
-  { id: 'standard_30m', title: '30 min', subtitle: 'Balanced full-body strength & cardio' },
-  { id: 'extended_60m', title: '60 min', subtitle: 'Complete strength, cardio & mobility sessions' },
+  { id: 'snacks_5m', title: '5-min snacks, 4–5× a day', subtitle: 'Short, office-friendly bursts spread through the day', icon: 'bolt', tint: 1 },
+  { id: 'short_10m', title: '10 minutes', subtitle: 'A quick, focused daily routine', icon: 'timer', tint: 2 },
+  { id: 'standard_30m', title: '30 minutes', subtitle: 'Balanced full-body strength & cardio', icon: 'clock', tint: 0 },
+  { id: 'extended_60m', title: '60 minutes', subtitle: 'Complete strength, cardio & mobility sessions', icon: 'dumbbell', tint: 3 },
 ];
 
 const DAYS_OPTIONS = [2, 3, 4, 5, 6, 7] as const;
 
-const WINDOW_OPTIONS: ReadonlyArray<{ id: TimeWindow; label: string }> = [
-  { id: 'morning', label: 'Morning' },
-  { id: 'midday', label: 'Midday' },
-  { id: 'afternoon', label: 'Afternoon' },
-  { id: 'evening', label: 'Evening' },
-  { id: 'distributed', label: 'Spread out' },
+const WINDOW_OPTIONS: ReadonlyArray<{ id: TimeWindow; label: string; icon: IconName }> = [
+  { id: 'morning', label: 'Morning', icon: 'sun' },
+  { id: 'midday', label: 'Midday', icon: 'sun' },
+  { id: 'afternoon', label: 'Afternoon', icon: 'clock' },
+  { id: 'evening', label: 'Evening', icon: 'moon' },
+  { id: 'distributed', label: 'Spread out', icon: 'sparkle' },
 ];
 
 export interface Step3ScheduleProps {
@@ -46,80 +50,71 @@ export function Step3Schedule({
   onToggleWindow,
   onChangeBedtime,
 }: Step3ScheduleProps) {
+  const t = useTheme();
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={s.section}>
-      <Text style={s.heading}>Daily structure &amp; schedule</Text>
-      <Text style={s.lead}>Choose the session length that realistically fits your week.</Text>
+      <StepIntro icon="calendar" tint={1} title="When can you move?" lead="Choose what realistically fits your week — consistency beats intensity." />
 
-      <View style={s.cardGrid}>
-        {FORMAT_OPTIONS.map((opt) => {
-          const selected = opt.id === sessionFormat;
-          return (
-            <Pressable
-              key={opt.id}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: selected }}
-              onPress={() => onChangeFormat(opt.id)}
-              style={[s.card, selected && s.cardSelected]}
-              testID={`format-${opt.id}`}
-            >
-              <Text style={[s.cardTitle, selected && s.cardTitleSelected]}>{opt.title}</Text>
-              <Text style={s.cardSubtitle}>{opt.subtitle}</Text>
-            </Pressable>
-          );
-        })}
+      <View style={s.list} accessibilityRole="radiogroup">
+        {FORMAT_OPTIONS.map((opt) => (
+          <ChoiceCard
+            key={opt.id}
+            title={opt.title}
+            subtitle={opt.subtitle}
+            icon={opt.icon}
+            tint={opt.tint}
+            selected={opt.id === sessionFormat}
+            onPress={() => onChangeFormat(opt.id)}
+            testID={`format-${opt.id}`}
+          />
+        ))}
       </View>
 
-      <Text style={s.subHeading}>Days per week</Text>
-      <View style={s.chipRow}>
-        {DAYS_OPTIONS.map((days) => {
-          const selected = days === daysPerWeek;
-          return (
-            <Pressable
-              key={days}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              onPress={() => onChangeDays(days)}
-              style={[s.chip, styles.dayChip, selected && s.chipSelected]}
-              testID={`days-${days}`}
-            >
-              <Text style={[s.chipText, selected && s.chipTextSelected]}>{days}</Text>
-            </Pressable>
-          );
-        })}
+      <SubHeading>Days per week</SubHeading>
+      <View style={styles.daysRow} accessibilityRole="radiogroup">
+        {DAYS_OPTIONS.map((days) => (
+          <Chip
+            key={days}
+            label={String(days)}
+            role="radio"
+            selected={days === daysPerWeek}
+            onPress={() => onChangeDays(days)}
+            testID={`days-${days}`}
+            style={styles.dayChip}
+          />
+        ))}
       </View>
 
-      <Text style={s.subHeading}>Preferred time of day</Text>
+      <SubHeading>Best time of day</SubHeading>
       <View style={s.chipRow}>
-        {WINDOW_OPTIONS.map((win) => {
-          const selected = preferredWindows.includes(win.id);
-          return (
-            <Pressable
-              key={win.id}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              onPress={() => onToggleWindow(win.id)}
-              style={[s.chip, selected && s.chipSelected]}
-              testID={`window-${win.id}`}
-            >
-              <Text style={[s.chipText, selected && s.chipTextSelected]}>{win.label}</Text>
-            </Pressable>
-          );
-        })}
+        {WINDOW_OPTIONS.map((win) => (
+          <Chip
+            key={win.id}
+            label={win.label}
+            icon={win.icon}
+            role="checkbox"
+            showCheck
+            selected={preferredWindows.includes(win.id)}
+            onPress={() => onToggleWindow(win.id)}
+            testID={`window-${win.id}`}
+          />
+        ))}
       </View>
 
       <View style={styles.field}>
-        <Text style={s.subHeading}>Usual bedtime — optional (HH:MM)</Text>
-        <Text style={s.helperText}>
-          Used to keep hard sessions at least 2 hours before sleep.
-        </Text>
+        <SubHeading>Usual bedtime (optional)</SubHeading>
+        <AppText variant="small" color="textMuted">
+          We keep harder sessions at least 2 hours before sleep.
+        </AppText>
         <TextInput
           accessibilityLabel="Usual bedtime in 24-hour HH:MM format"
           value={bedtimeLocal ?? ''}
           onChangeText={onChangeBedtime}
           placeholder="e.g. 22:30"
+          placeholderTextColor={t.colors.textMuted}
           autoCapitalize="none"
-          style={s.input}
+          style={styles.input}
           testID="input-bedtime"
         />
       </View>
@@ -127,11 +122,20 @@ export function Step3Schedule({
   );
 }
 
-const styles = StyleSheet.create({
-  dayChip: {
-    minWidth: 48,
-  },
-  field: {
-    gap: 6,
-  },
-});
+const createStyles = (t: Theme) =>
+  StyleSheet.create({
+    daysRow: { flexDirection: 'row', gap: 8 },
+    dayChip: { flex: 1, paddingHorizontal: 0 },
+    field: { gap: 6 },
+    input: {
+      minHeight: 52,
+      paddingHorizontal: 14,
+      borderRadius: t.radii.md,
+      borderWidth: 2,
+      borderColor: t.colors.border,
+      backgroundColor: t.colors.surface,
+      color: t.colors.text,
+      fontFamily: t.fonts.bold,
+      fontSize: 17,
+    },
+  });

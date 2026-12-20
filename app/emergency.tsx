@@ -1,13 +1,16 @@
 import { useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { COLORS } from '../src/components/onboarding/theme';
+import { AppText, Banner, Button, Icon } from '../src/components/ui';
+import { CONTENT_MAX_WIDTH, useTheme, useThemedStyles, type Theme } from '../src/theme';
 import { getLocalizedEmergencyGuidance, isSafetyBlockedState } from '../src/engine';
 import { useWorkoutStore } from '../src/state/workout-store';
 
 export default function EmergencyScreen() {
   const router = useRouter();
+  const t = useTheme();
+  const styles = useThemedStyles(createStyles);
   const {
     profile,
     safetyDecision,
@@ -63,39 +66,40 @@ export default function EmergencyScreen() {
 
   if (isReviewMode) {
     return (
-      <SafeAreaView style={styles.reviewSafe} edges={['top', 'bottom', 'left', 'right']}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: t.colors.warningSoft }]} edges={['top', 'bottom', 'left', 'right']}>
         <ScrollView contentContainerStyle={styles.content}>
-          <View style={styles.reviewCard} testID="offline-review-screen">
-            <Text style={styles.reviewBadge}>MEDICAL REVIEW RECOMMENDED</Text>
-            <Text style={styles.reviewTitle}>Guided workouts are paused for your safety</Text>
-            <Text style={styles.reviewBody}>
+          <View style={[styles.card, { borderColor: t.colors.warningBorder }]} testID="offline-review-screen">
+            <View style={[styles.badgeIcon, { backgroundColor: t.colors.warningSoft }]}>
+              <Icon name="shield" size={30} color={t.colors.warning} />
+            </View>
+            <AppText variant="eyebrow" color="warning">
+              Medical review recommended
+            </AppText>
+            <AppText variant="title">Guided workouts are paused for your safety</AppText>
+            <AppText color="textSecondary">
               Symptoms such as breathlessness at rest, while dressing, or on a slow flat walk, unexplained dizziness, exertional chest discomfort, or ankle swelling should be evaluated by a clinician before starting guided workouts or fitness tests.
-            </Text>
-            <Text style={styles.reviewBody}>
+            </AppText>
+            <AppText color="textSecondary">
               Zero workout timers are running. Once a clinician has assessed and cleared you for exercise, you can unlock your personalized plan below.
-            </Text>
+            </AppText>
 
-            <Pressable
-              accessibilityRole="button"
+            <Button
+              label={busy ? 'Updating…' : "I've been cleared by a clinician"}
+              icon="check"
+              variant="indigo"
+              size="lg"
               disabled={busy}
               onPress={() => void handleClinicianCleared()}
-              style={styles.reviewPrimaryBtn}
               testID="offline-clinician-cleared-btn"
-            >
-              <Text style={styles.reviewPrimaryBtnText}>
-                {busy ? 'Updating...' : "I've been cleared by a clinician"}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
+            />
+            <Button
+              label="Re-take health & safety screen"
+              icon="restart"
+              variant="outline"
               disabled={busy}
               onPress={() => void handleReturnToScreen()}
-              style={styles.secondaryBtn}
               testID="offline-retake-screen-btn"
-            >
-              <Text style={styles.secondaryBtnText}>Re-take health &amp; safety screen</Text>
-            </Pressable>
+            />
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -103,221 +107,79 @@ export default function EmergencyScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.emergencySafe} edges={['top', 'bottom', 'left', 'right']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: t.colors.emergencySoft }]} edges={['top', 'bottom', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.emergencyCard} testID="offline-emergency-screen">
-          <Text style={styles.emergencyBadge}>
-            {isUrgentMode ? 'URGENT CLINICAL STOP' : 'EMERGENCY HARD STOP · OFFLINE'}
-          </Text>
-          <Text style={styles.emergencyTitle}>
+        <View style={[styles.card, { borderColor: t.colors.emergency }]} testID="offline-emergency-screen">
+          <AppText variant="eyebrow" style={{ color: t.colors.emergencyText }}>
+            {isUrgentMode ? 'Urgent clinical stop' : 'Emergency hard stop · works offline'}
+          </AppText>
+          <AppText variant="title" style={{ color: t.colors.emergencyText }}>
             {isUrgentMode
               ? 'Stop exercising and seek urgent medical assessment'
               : 'Stop immediately and seek emergency medical care'}
-          </Text>
-          <Text style={styles.emergencyBody}>
+          </AppText>
+          <AppText>
             {isUrgentMode
               ? 'New or worsening breathlessness, coughing blood, one-sided calf swelling with breathlessness, or new palpitations need prompt clinical review. Escalate to emergency care if symptoms worsen.'
               : 'Chest pain or pressure, severe breathlessness at rest, blue/gray lips, fainting, confusion, or stroke signs require immediate emergency help.'}
-          </Text>
+          </AppText>
 
-          <View style={styles.callBox}>
-            <Text style={styles.callRegion}>{emergencyInfo.regionLabel}</Text>
-            <Text style={styles.callNumber} testID="emergency-number-text">
+          <View style={[styles.callBox, { borderColor: t.colors.emergency, backgroundColor: t.colors.emergencySoft }]}>
+            <AppText variant="label" style={{ color: t.colors.emergencyText }}>
+              {emergencyInfo.regionLabel}
+            </AppText>
+            <AppText variant="display" style={[styles.callNumber, { color: t.colors.emergencyText }]} testID="emergency-number-text">
               {emergencyInfo.emergencyNumber}
-            </Text>
-            <Text style={styles.callFallback}>{emergencyInfo.fallbackGuidance}</Text>
-            <Pressable
-              accessibilityRole="button"
+            </AppText>
+            <AppText variant="small" style={{ color: t.colors.emergencyText }}>
+              {emergencyInfo.fallbackGuidance}
+            </AppText>
+            <Button
+              label={emergencyInfo.callActionLabel}
+              icon="phone"
+              variant="danger"
+              size="lg"
+              haptic="heavy"
               onPress={handleCallEmergency}
-              style={styles.callBtn}
               testID="emergency-call-btn"
-            >
-              <Text style={styles.callBtnText}>{emergencyInfo.callActionLabel}</Text>
-            </Pressable>
+            />
           </View>
 
-          <View style={styles.checklist}>
-            <Text style={styles.checklistTitle}>While waiting for help:</Text>
-            <Text style={styles.checklistItem}>• Stop all movement immediately; sit or rest comfortably.</Text>
-            <Text style={styles.checklistItem}>• Do not attempt to resume or test your stamina.</Text>
-            <Text style={styles.checklistItem}>• All workout timers and guided sessions are disabled.</Text>
-          </View>
+          <Banner
+            tone="info"
+            title="While waiting for help"
+            lines={[
+              'Stop all movement immediately; sit or rest comfortably.',
+              'Do not attempt to resume or test your stamina.',
+              'All workout timers and guided sessions are disabled.',
+            ]}
+          />
 
-          <Pressable
-            accessibilityRole="button"
+          <Button
+            label={isBlocked ? 'Not an emergency — re-take health & safety screen' : 'Not an emergency — go back'}
+            variant="outline"
             disabled={busy}
             onPress={() => void handleReturnToScreen()}
-            style={styles.returnBtn}
             testID="emergency-reset-btn"
-          >
-            <Text style={styles.returnBtnText}>
-              {isBlocked
-                ? 'Not an emergency — re-take health & safety screen'
-                : 'Not an emergency — go back'}
-            </Text>
-          </Pressable>
+          />
         </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  emergencySafe: {
-    flex: 1,
-    backgroundColor: COLORS.emergencyBg,
-  },
-  reviewSafe: {
-    flex: 1,
-    backgroundColor: COLORS.warningBg,
-  },
-  content: {
-    padding: 20,
-    maxWidth: 640,
-    width: '100%',
-    alignSelf: 'center',
-  },
-  emergencyCard: {
-    padding: 20,
-    borderRadius: 16,
-    borderWidth: 2,
-    borderColor: COLORS.emergencyRed,
-    backgroundColor: COLORS.surface,
-    gap: 14,
-  },
-  emergencyBadge: {
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    color: COLORS.emergencyRed,
-  },
-  emergencyTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: COLORS.emergencyText,
-    lineHeight: 28,
-  },
-  emergencyBody: {
-    fontSize: 15,
-    lineHeight: 22,
-    color: COLORS.text,
-  },
-  callBox: {
-    padding: 16,
-    borderRadius: 12,
-    backgroundColor: COLORS.emergencyBg,
-    borderWidth: 1,
-    borderColor: COLORS.emergencyRed,
-    gap: 8,
-  },
-  callRegion: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.emergencyText,
-  },
-  callNumber: {
-    fontSize: 32,
-    fontWeight: '800',
-    color: COLORS.emergencyRed,
-  },
-  callFallback: {
-    fontSize: 13,
-    lineHeight: 18,
-    color: COLORS.emergencyText,
-  },
-  callBtn: {
-    minHeight: 50,
-    borderRadius: 10,
-    backgroundColor: COLORS.emergencyRed,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 4,
-  },
-  callBtnText: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  checklist: {
-    gap: 6,
-    paddingTop: 4,
-  },
-  checklistTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
-  checklistItem: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: COLORS.textSecondary,
-  },
-  returnBtn: {
-    minHeight: 48,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-    marginTop: 6,
-  },
-  returnBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
-  reviewCard: {
-    padding: 20,
-    borderRadius: 16,
-    borderWidth: 2,
-    borderColor: COLORS.warningBorder,
-    backgroundColor: COLORS.surface,
-    gap: 14,
-  },
-  reviewBadge: {
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    color: COLORS.warningText,
-  },
-  reviewTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: COLORS.text,
-  },
-  reviewBody: {
-    fontSize: 15,
-    lineHeight: 22,
-    color: COLORS.textSecondary,
-  },
-  reviewPrimaryBtn: {
-    minHeight: 50,
-    borderRadius: 10,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-  },
-  reviewPrimaryBtnText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  secondaryBtn: {
-    minHeight: 48,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-  },
-  secondaryBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: COLORS.text,
-  },
-});
+const createStyles = (t: Theme) =>
+  StyleSheet.create({
+    safe: { flex: 1 },
+    content: { padding: t.space.xl, maxWidth: CONTENT_MAX_WIDTH, width: '100%', alignSelf: 'center' },
+    card: {
+      padding: t.space.xl,
+      borderRadius: t.radii.xl,
+      borderWidth: 2,
+      backgroundColor: t.colors.surface,
+      gap: 14,
+    },
+    badgeIcon: { width: 56, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+    callBox: { padding: 16, borderRadius: t.radii.lg, borderWidth: 1.5, gap: 8 },
+    callNumber: { fontSize: 40, lineHeight: 46 },
+  });

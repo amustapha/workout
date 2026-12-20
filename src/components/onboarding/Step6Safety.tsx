@@ -1,11 +1,14 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import type { ConditionFlag, SafetyDecision, UserProfile } from '../../domain/types';
 import {
   getEffectiveSafetyGuidance,
   getLocalizedEmergencyGuidance,
   type SafetyTriageAnswers,
 } from '../../engine';
-import { COLORS, onboardingSharedStyles as s } from './theme';
+import { useTheme, useThemedStyles, type Theme } from '../../theme';
+import { plainZoneText } from '../effort-helpers';
+import { AppText, Banner, Button, Chip, PressableScale } from '../ui';
+import { StepIntro, SubHeading, stepStyles as s } from './StepIntro';
 
 export type BooleanTriageKey = Exclude<keyof SafetyTriageAnswers, 'assessedAt'>;
 
@@ -126,22 +129,32 @@ function YesNoRow({
   onPress: () => void;
   testID: string;
 }) {
+  const t = useTheme();
+  const styles = useThemedStyles(createStyles);
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="checkbox"
       accessibilityState={{ checked: active }}
       onPress={onPress}
-      style={[styles.questionRow, active && styles.questionRowActive]}
+      haptic="selection"
+      scaleTo={0.98}
+      style={[styles.questionRow, active ? styles.questionRowActive : null]}
       testID={testID}
     >
       <View style={styles.questionTextCol}>
-        <Text style={styles.questionLabel}>{label}</Text>
-        {detail ? <Text style={s.helperText}>{detail}</Text> : null}
+        <AppText variant="label">{label}</AppText>
+        {detail ? (
+          <AppText variant="caption" color="textMuted">
+            {detail}
+          </AppText>
+        ) : null}
       </View>
-      <View style={[styles.pill, active && styles.pillActive]}>
-        <Text style={[styles.pillText, active && styles.pillTextActive]}>{active ? 'Yes' : 'No'}</Text>
+      <View style={[styles.pill, active ? styles.pillActive : null]}>
+        <AppText variant="label" style={{ color: active ? t.colors.onPrimary : t.colors.textMuted }}>
+          {active ? 'Yes' : 'No'}
+        </AppText>
       </View>
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -156,6 +169,7 @@ export function Step6Safety({
   onToggleClinicianCleared,
   onOpenEmergencyScreen,
 }: Step6SafetyProps) {
+  const styles = useThemedStyles(createStyles);
   const emergencyInfo = getLocalizedEmergencyGuidance(profile.timezone);
   const guidanceList = getEffectiveSafetyGuidance(decision, profile);
   const isHardStop = decision.state === 'emergency' || decision.state === 'urgent';
@@ -164,24 +178,16 @@ export function Step6Safety({
 
   return (
     <View style={s.section}>
-      <Text style={s.heading}>Health &amp; safety check</Text>
-      <Text style={s.lead}>
-        Quick ACSM / PAR-Q+ screen so your plan matches your safe starting zone. Tap any that apply.
-      </Text>
+      <StepIntro
+        icon="shield"
+        tint={0}
+        title="Quick safety check"
+        lead="A short ACSM / PAR-Q+ style screen so your plan starts at a safe level. Tap any that apply."
+      />
 
-      <Text style={s.subHeading}>Immediate red flags</Text>
-      <View style={styles.list}>
-        {EMERGENCY_QUESTIONS.map((q) => (
-          <YesNoRow
-            key={q.key}
-            label={q.label}
-            detail={q.detail}
-            active={Boolean(answers[q.key])}
-            onPress={() => onToggleAnswer(q.key)}
-            testID={q.testID}
-          />
-        ))}
-        {URGENT_QUESTIONS.map((q) => (
+      <SubHeading>Right now</SubHeading>
+      <View style={s.list}>
+        {[...EMERGENCY_QUESTIONS, ...URGENT_QUESTIONS].map((q) => (
           <YesNoRow
             key={q.key}
             label={q.label}
@@ -193,8 +199,8 @@ export function Step6Safety({
         ))}
       </View>
 
-      <Text style={s.subHeading}>Breathing &amp; exertion check</Text>
-      <View style={styles.list}>
+      <SubHeading>Breathing &amp; effort</SubHeading>
+      <View style={s.list}>
         {BREATHLESSNESS_BRANCH.map((q) => (
           <YesNoRow
             key={q.key}
@@ -207,26 +213,22 @@ export function Step6Safety({
         ))}
       </View>
 
-      <Text style={s.subHeading}>Medications &amp; health conditions</Text>
+      <SubHeading>Medications &amp; health conditions</SubHeading>
       <View style={s.chipRow}>
-        {CONDITION_ITEMS.map((item) => {
-          const selected = conditionFlags.includes(item.flag);
-          return (
-            <Pressable
-              key={item.flag}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              onPress={() => onToggleCondition(item.flag, item.triageKey)}
-              style={[s.chip, selected && s.chipSelected]}
-              testID={item.testID}
-            >
-              <Text style={[s.chipText, selected && s.chipTextSelected]}>{item.label}</Text>
-            </Pressable>
-          );
-        })}
+        {CONDITION_ITEMS.map((item) => (
+          <Chip
+            key={item.flag}
+            label={item.label}
+            role="checkbox"
+            showCheck
+            selected={conditionFlags.includes(item.flag)}
+            onPress={() => onToggleCondition(item.flag, item.triageKey)}
+            testID={item.testID}
+          />
+        ))}
       </View>
 
-      <View style={styles.list}>
+      <View style={s.list}>
         {OTHER_RESTRICTED_ITEMS.map((q) => (
           <YesNoRow
             key={q.key}
@@ -240,241 +242,104 @@ export function Step6Safety({
       </View>
 
       {isHardStop ? (
-        <View style={styles.emergencyCard} testID="safety-hard-stop-card">
-          <Text style={styles.emergencyTitle}>
-            {decision.state === 'emergency'
+        <Banner
+          tone="emergency"
+          title={
+            decision.state === 'emergency'
               ? 'Hard Stop — Seek Emergency Care Now'
-              : 'Hard Stop — Urgent Clinical Assessment Needed'}
-          </Text>
-          <Text style={styles.emergencyBody}>
-            {decision.state === 'emergency'
+              : 'Hard Stop — Urgent Clinical Assessment Needed'
+          }
+          lines={[
+            decision.state === 'emergency'
               ? `Stop immediately and contact emergency services (${emergencyInfo.emergencyNumber}). No workout will be generated and all timers are disabled.`
-              : `Pause exercise and seek prompt medical assessment before working out. Escalate to ${emergencyInfo.emergencyNumber} if symptoms worsen.`}
-          </Text>
-          <Text style={styles.emergencyFallback}>{emergencyInfo.fallbackGuidance}</Text>
-          <Pressable
-            accessibilityRole="button"
+              : `Pause exercise and seek prompt medical assessment before working out. Escalate to ${emergencyInfo.emergencyNumber} if symptoms worsen.`,
+            emergencyInfo.fallbackGuidance,
+          ]}
+          testID="safety-hard-stop-card"
+        >
+          <Button
+            label={`Open offline emergency screen (${emergencyInfo.callActionLabel})`}
+            icon="phone"
+            variant="danger"
+            haptic="error"
             onPress={onOpenEmergencyScreen}
-            style={styles.emergencyButton}
             testID="open-emergency-screen-btn"
-          >
-            <Text style={styles.emergencyButtonText}>
-              Open Offline Emergency Screen ({emergencyInfo.callActionLabel})
-            </Text>
-          </Pressable>
-        </View>
+            style={styles.bannerBtn}
+          />
+        </Banner>
       ) : null}
 
       {isReview ? (
-        <View style={styles.reviewCard} testID="safety-review-card">
-          <Text style={styles.reviewTitle}>Medical review recommended before starting</Text>
-          <Text style={styles.reviewBody}>
-            Breathlessness at rest, while dressing, or on a slow flat walk (or unexplained dizziness / exertional chest discomfort) should be checked by a clinician before starting guided workouts.
-          </Text>
-          <Pressable
-            accessibilityRole="button"
+        <Banner
+          tone="warning"
+          title="Medical review recommended before starting"
+          lines={[
+            'Breathlessness at rest, while dressing, or on a slow flat walk (or unexplained dizziness / exertional chest discomfort) should be checked by a clinician before starting guided workouts.',
+          ]}
+          testID="safety-review-card"
+        >
+          <Button
+            label={clinicianCleared ? 'Clinician clearance recorded ✓' : 'I’ve been cleared by a clinician to exercise'}
+            icon="check"
+            variant={clinicianCleared ? 'secondary' : 'indigo'}
             onPress={() => onToggleClinicianCleared(!clinicianCleared)}
-            style={styles.clearanceButton}
             testID="clinician-cleared-btn"
-          >
-            <Text style={styles.clearanceButtonText}>
-              I&apos;ve been cleared by a clinician to exercise
-            </Text>
-          </Pressable>
-        </View>
+            style={styles.bannerBtn}
+          />
+        </Banner>
       ) : null}
 
       {isRestricted ? (
-        <View style={styles.restrictedCard} testID="safety-restricted-card">
-          <Text style={styles.restrictedTitle}>
-            Safe restricted plan active (capped at Z1–Z{decision.maxZone})
-          </Text>
-          {guidanceList.map((line) => (
-            <Text key={line} style={styles.restrictedBody}>
-              • {line}
-            </Text>
-          ))}
-        </View>
+        <Banner
+          tone="safety"
+          title={`Gentler plan switched on — effort stays ${plainZoneText(`Z1–Z${decision.maxZone}`)}`}
+          lines={guidanceList.map(plainZoneText)}
+          testID="safety-restricted-card"
+        />
       ) : null}
 
       {decision.state === 'eligible' ? (
-        <View style={styles.eligibleCard} testID="safety-eligible-card">
-          <Text style={styles.eligibleTitle}>
-            {clinicianCleared
+        <Banner
+          tone="success"
+          title={
+            clinicianCleared
               ? 'Clinician clearance recorded — ready to preview your plan'
-              : 'Screen clear — ready to preview your first week'}
-          </Text>
-          {guidanceList.map((line) => (
-            <Text key={line} style={styles.eligibleBody}>
-              • {line}
-            </Text>
-          ))}
-        </View>
+              : 'All clear — ready to preview your first week'
+          }
+          lines={guidanceList.map(plainZoneText)}
+          testID="safety-eligible-card"
+        />
       ) : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  list: {
-    gap: 8,
-  },
-  questionRow: {
-    minHeight: 54,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-  },
-  questionRowActive: {
-    borderColor: COLORS.primaryBorder,
-    backgroundColor: COLORS.primarySoft,
-  },
-  questionTextCol: {
-    flex: 1,
-    gap: 2,
-  },
-  questionLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: COLORS.text,
-  },
-  pill: {
-    minWidth: 48,
-    minHeight: 32,
-    paddingHorizontal: 10,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pillActive: {
-    borderColor: COLORS.primaryBorder,
-    backgroundColor: COLORS.primary,
-  },
-  pillText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-  },
-  pillTextActive: {
-    color: '#FFFFFF',
-  },
-  emergencyCard: {
-    padding: 16,
-    borderRadius: 14,
-    borderWidth: 2,
-    borderColor: COLORS.emergencyRed,
-    backgroundColor: COLORS.emergencyBg,
-    gap: 10,
-    marginTop: 8,
-  },
-  emergencyTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: COLORS.emergencyRed,
-  },
-  emergencyBody: {
-    fontSize: 14,
-    lineHeight: 21,
-    color: COLORS.emergencyText,
-  },
-  emergencyFallback: {
-    fontSize: 13,
-    color: COLORS.emergencyText,
-  },
-  emergencyButton: {
-    minHeight: 48,
-    borderRadius: 10,
-    backgroundColor: COLORS.emergencyRed,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    marginTop: 4,
-  },
-  emergencyButtonText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  reviewCard: {
-    padding: 16,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: COLORS.warningBorder,
-    backgroundColor: COLORS.warningBg,
-    gap: 10,
-    marginTop: 8,
-  },
-  reviewTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: COLORS.warningText,
-  },
-  reviewBody: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: COLORS.warningText,
-  },
-  clearanceButton: {
-    minHeight: 48,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: COLORS.warningBorder,
-    backgroundColor: COLORS.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-  },
-  clearanceButtonText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.warningText,
-  },
-  restrictedCard: {
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: COLORS.primaryBorder,
-    backgroundColor: COLORS.primarySoft,
-    gap: 6,
-    marginTop: 8,
-  },
-  restrictedTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: COLORS.primary,
-  },
-  restrictedBody: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: COLORS.text,
-  },
-  eligibleCard: {
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: COLORS.successBorder,
-    backgroundColor: COLORS.successBg,
-    gap: 4,
-    marginTop: 8,
-  },
-  eligibleTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: COLORS.successText,
-  },
-  eligibleBody: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: COLORS.successText,
-  },
-});
+const createStyles = (t: Theme) =>
+  StyleSheet.create({
+    questionRow: {
+      minHeight: 60,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderRadius: t.radii.lg,
+      borderWidth: 2,
+      borderColor: t.colors.border,
+      backgroundColor: t.colors.surface,
+    },
+    questionRowActive: { borderColor: t.colors.primary, backgroundColor: t.colors.primarySoft },
+    questionTextCol: { flex: 1, gap: 2 },
+    pill: {
+      minWidth: 56,
+      minHeight: 34,
+      paddingHorizontal: 12,
+      borderRadius: 999,
+      backgroundColor: t.colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pillActive: { backgroundColor: t.colors.primary },
+    bannerBtn: { marginTop: 6, alignSelf: 'stretch' },
+  });

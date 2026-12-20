@@ -1,21 +1,24 @@
-import { Pressable, Text, View } from 'react-native';
+import { View } from 'react-native';
 import type { GoalType } from '../../domain/types';
-import { onboardingSharedStyles as s } from './theme';
+import { Chip, ChoiceCard, FadeIn, type IconName } from '../ui';
+import { StepIntro, SubHeading, stepStyles as s } from './StepIntro';
 
 interface GoalOption {
   id: GoalType;
   title: string;
   subtitle: string;
+  icon: IconName;
+  tint: 0 | 1 | 2 | 3;
 }
 
 const GOAL_OPTIONS: readonly GoalOption[] = [
-  { id: 'stamina', title: 'Build stamina', subtitle: 'Feel less winded on walks, stairs, and daily tasks' },
-  { id: 'get_in_shape', title: 'Get in shape', subtitle: 'Balanced cardio, strength, and steady energy' },
-  { id: 'lose_weight', title: 'Lose weight', subtitle: 'Sustainable weekly activity with joint-friendly pacing' },
-  { id: 'strength', title: 'Get stronger', subtitle: 'Build practical full-body strength progressively' },
-  { id: 'hypertrophy', title: 'Build muscle', subtitle: 'Structured resistance training with recovery guardrails' },
-  { id: 'mobility', title: 'Move better / mobility', subtitle: 'Ease stiffness, improve balance and joint comfort' },
-  { id: 'fit_healthy', title: 'Stay fit & healthy', subtitle: 'Long-term heart, muscle, and metabolic health' },
+  { id: 'stamina', title: 'Build stamina', subtitle: 'Feel less winded on walks, stairs and daily tasks', icon: 'walk', tint: 2 },
+  { id: 'get_in_shape', title: 'Get in shape', subtitle: 'Balanced cardio, strength and steady energy', icon: 'sparkle', tint: 1 },
+  { id: 'lose_weight', title: 'Lose weight', subtitle: 'Sustainable weekly activity with joint-friendly pacing', icon: 'scale', tint: 3 },
+  { id: 'strength', title: 'Get stronger', subtitle: 'Build practical full-body strength, step by step', icon: 'dumbbell', tint: 0 },
+  { id: 'hypertrophy', title: 'Build muscle', subtitle: 'Structured resistance training with recovery built in', icon: 'bolt', tint: 1 },
+  { id: 'mobility', title: 'Move better', subtitle: 'Ease stiffness, improve balance and joint comfort', icon: 'stretch', tint: 2 },
+  { id: 'fit_healthy', title: 'Stay fit & healthy', subtitle: 'Long-term heart, muscle and metabolic health', icon: 'heart', tint: 3 },
 ];
 
 export interface Step1GoalProps {
@@ -25,53 +28,42 @@ export interface Step1GoalProps {
   onSelectSecondary: (goal?: GoalType) => void;
 }
 
-export function Step1Goal({
-  goalPrimary,
-  goalSecondary,
-  onSelectPrimary,
-  onSelectSecondary,
-}: Step1GoalProps) {
+export function Step1Goal({ goalPrimary, goalSecondary, onSelectPrimary, onSelectSecondary }: Step1GoalProps) {
   const secondaryChoices = GOAL_OPTIONS.filter((g) => g.id !== goalPrimary);
 
   return (
     <View style={s.section}>
-      <Text style={s.heading}>What is your main goal?</Text>
-      <Text style={s.lead}>Pick one primary focus. You can change this anytime.</Text>
+      <StepIntro icon="target" title="What brings you here?" lead="Pick your main goal. You can change it anytime." />
 
-      <View style={s.cardGrid}>
-        {GOAL_OPTIONS.map((option) => {
-          const selected = option.id === goalPrimary;
-          return (
-            <Pressable
-              key={option.id}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: selected }}
+      <View style={s.list} accessibilityRole="radiogroup">
+        {GOAL_OPTIONS.map((option, i) => (
+          <FadeIn key={option.id} delay={i * 40}>
+            <ChoiceCard
+              title={option.title}
+              subtitle={option.subtitle}
+              icon={option.icon}
+              tint={option.tint}
+              selected={option.id === goalPrimary}
               onPress={() => onSelectPrimary(option.id)}
-              style={[s.card, selected && s.cardSelected]}
               testID={`goal-primary-${option.id}`}
-            >
-              <Text style={[s.cardTitle, selected && s.cardTitleSelected]}>{option.title}</Text>
-              <Text style={s.cardSubtitle}>{option.subtitle}</Text>
-            </Pressable>
-          );
-        })}
+            />
+          </FadeIn>
+        ))}
       </View>
 
-      <Text style={s.subHeading}>Optional secondary focus</Text>
+      <SubHeading>Anything else? (optional)</SubHeading>
       <View style={s.chipRow}>
         {secondaryChoices.map((option) => {
           const selected = option.id === goalSecondary;
           return (
-            <Pressable
+            <Chip
               key={option.id}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
+              label={option.title}
+              icon={option.icon}
+              selected={selected}
               onPress={() => onSelectSecondary(selected ? undefined : option.id)}
-              style={[s.chip, selected && s.chipSelected]}
               testID={`goal-secondary-${option.id}`}
-            >
-              <Text style={[s.chipText, selected && s.chipTextSelected]}>{option.title}</Text>
-            </Pressable>
+            />
           );
         })}
       </View>
