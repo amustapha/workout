@@ -90,7 +90,6 @@ const PROGRESSIONS: ReadonlyArray<readonly [string, string, ExerciseEdgeGate]> =
   ['pv_db_ohp_standing', 'pv_pike_pushup', gate({ minReps: 8 }, ['overhead_cleared', 'floor_ok'])],
   ['pv_cable_pushdown', 'pv_db_triceps_ext', gate({}, OVERHEAD)],
   // pull (expanded)
-  ['pl_towel_row', 'pl_seated_band_row', gate()],
   ['pl_towel_row', 'pl_db_curl', gate()],
   ['pl_standing_w_squeeze', 'pl_band_pull_apart', gate()],
   ['pl_band_pull_apart', 'pl_band_face_pull', gate()],
@@ -99,7 +98,7 @@ const PROGRESSIONS: ReadonlyArray<readonly [string, string, ExerciseEdgeGate]> =
   ['pu_lat_pulldown', 'pu_assisted_pullup', gate({}, OVERHEAD)],
   ['pu_assisted_pullup', 'pu_pullup', gate({ minReps: 8, consecutiveSessions: 3 }, OVERHEAD)],
   // core and carry (expanded)
-  ['ca_wall_plank', 'ca_cable_crunch', gate(HOLD)],
+  ['ca_wall_plank', 'ca_cable_crunch', gate(HOLD, ['floor_ok'])],
   ['ca_forearm_plank', 'ca_mountain_climber', gate(HOLD, ['impact_cleared', 'floor_ok'])],
   ['cr_seated_pallof', 'cr_bird_dog', gate({}, ['floor_ok'])],
   ['cl_suitcase_carry', 'cl_side_plank_knee', gate(HOLD, ['floor_ok'])],
@@ -137,6 +136,7 @@ const SWAPS: ReadonlyArray<readonly [string, string]> = [
   ['mb_childs_pose', 'mb_seated_cat_cow'],
   ['mb_doorway_pec', 'mb_seated_thoracic_turn'],
   ['mb_wall_calf', 'mb_ankle_rock'],
+  ['pl_towel_row', 'pl_seated_band_row'],
 ];
 
 export const EXERCISE_EDGES: readonly ExerciseEdge[] = deepFreeze([

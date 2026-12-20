@@ -90,6 +90,18 @@ describe('exercise library', () => {
     }
   });
 
+  it('never progresses to an easier move, and clears the floor before floor moves', () => {
+    for (const e of EXERCISE_EDGES.filter((x) => x.relation === 'progression')) {
+      const from = getVariantById(e.fromVariantId);
+      const to = getVariantById(e.toVariantId);
+      const edge = `${e.fromVariantId} -> ${e.toVariantId}`;
+      expect(to?.difficultyScore, edge).toBeGreaterThanOrEqual(from?.difficultyScore ?? 0);
+      if (to?.requiresFloorTransition && !from?.requiresFloorTransition) {
+        expect(e.gate?.requiredCapabilities ?? [], edge).toContain('floor_ok');
+      }
+    }
+  });
+
   it('keeps progression and regression subgraphs acyclic', () => {
     expect(hasCycle('progression')).toBe(false);
     expect(hasCycle('regression')).toBe(false);
