@@ -1,0 +1,225 @@
+import { Platform } from 'react-native';
+
+export const ALARM_CHANNEL_ID = 'workout-alarm';
+export const ALARM_CATEGORY_ID = 'workout-alarm-actions';
+export const ALARM_ACTION_START = 'start-workout';
+export const ALARM_ACTION_SNOOZE = 'snooze-5';
+export const ALARM_KIND = 'workout-alarm';
+export const ALARM_VIBRATION_PATTERN: readonly number[] = [0, 500, 250, 500, 250, 500];
+export const NAG_DELAY_SEC = 2 * 60;
+export const DEFAULT_SNOOZE_MIN = 5;
+export const ALARM_STORAGE_KEY = 'workout:v1:alarm_reminders';
+
+export interface AlarmContent {
+  title: string;
+  body: string;
+}
+
+const ALARM_CONTENT: AlarmContent = {
+  title: 'Time to move',
+  body: 'Your workout is ready. Start now or snooze 5 min.',
+};
+
+export interface AlarmScheduleRequest {
+  identifier: string;
+  content: AlarmContent & {
+    sticky: boolean;
+    autoDismiss: boolean;
+    priority: 'max';
+    interruptionLevel: 'timeSensitive';
+    categoryIdentifier: string;
+    data: { kind: typeof ALARM_KIND; nag: boolean };
+  };
+  delaySec: number;
+  channelId: string;
+}
+
+export interface AlarmChannelSpec {
+  id: string;
+  name: string;
+  importance: 'max';
+  bypassDnd: boolean;
+  vibrationPattern: readonly number[];
+  sound: boolean;
+  lockscreenVisibility: 'public';
+}
+
+export interface AlarmActionSpec {
+  identifier: string;
+  title: string;
+}
+
+/** Thin seam over the notification runtime so scheduling logic is unit-testable. */
+export interface AlarmDriver {
+  ensurePermission: () => Promise<boolean>;
+  setupChannelAndCategory: (channel: AlarmChannelSpec, actions: readonly AlarmActionSpec[]) => Promise<void>;
+  schedule: (request: AlarmScheduleRequest) => Promise<void>;
+  cancel: (identifiers: readonly string[]) => Promise<void>;
+}
+
+export function buildAlarmChannel(): AlarmChannelSpec {
+  return {
+    id: ALARM_CHANNEL_ID,
+    name: 'Workout alarm',
+    importance: 'max',
+    bypassDnd: true,
+    vibrationPattern: ALARM_VIBRATION_PATTERN,
+    sound: true,
+    lockscreenVisibility: 'public',
+  };
+}
+
+export const ALARM_ACTIONS: readonly AlarmActionSpec[] = [
+  { identifier: ALARM_ACTION_START, title: 'Start Workout' },
+  { identifier: ALARM_ACTION_SNOOZE, title: 'Snooze 5 min' },
+];
+
+let sequence = 0;
+const pendingIds = new Set<string>();
+
+function nextId(prefix: string): string {
+  sequence += 1;
+  return `${prefix}-${Date.now()}-${sequence}`;
+}
+
+export function buildAlarmRequest(identifier: string, delaySec: number, nag: boolean): AlarmScheduleRequest {
+  return {
+    identifier,
+    delaySec: Math.max(1, Math.round(delaySec)),
+    channelId: ALARM_CHANNEL_ID,
+    content: {
+      ...ALARM_CONTENT,
+      sticky: true,
+      autoDismiss: false,
+      priority: 'max',
+      interruptionLevel: 'timeSensitive',
+      categoryIdentifier: ALARM_CATEGORY_ID,
+      data: { kind: ALARM_KIND, nag },
+    },
+  };
+}
+
+function createNativeDriver(): AlarmDriver {
+  return {
+    ensurePermission: async () => {
+      const Notifications = await import('expo-notifications');
+      const current = await Notifications.getPermissionsAsync();
+      if (current.granted) return true;
+      return (await Notifications.requestPermissionsAsync()).granted;
+    },
+    setupChannelAndCategory: async (channel, actions) => {
+      const Notifications = await import('expo-notifications');
+      if (Platform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync(channel.id, {
+          name: channel.name,
+          importance: Notifications.AndroidImportance.MAX,
+          bypassDnd: channel.bypassDnd,
+          vibrationPattern: [...channel.vibrationPattern],
+          sound: 'default',
+          lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+        });
+      }
+      await Notifications.setNotificationCategoryAsync(
+        ALARM_CATEGORY_ID,
+        actions.map((a) => ({
+          identifier: a.identifier,
+          buttonTitle: a.title,
+          options: { opensAppToForeground: true },
+        })),
+      );
+    },
+    schedule: async (request) => {
+      const Notifications = await import('expo-notifications');
+      await Notifications.scheduleNotificationAsync({
+        identifier: request.identifier,
+        content: {
+          title: request.content.title,
+          body: request.content.body,
+          sticky: request.content.sticky,
+          autoDismiss: request.content.autoDismiss,
+          priority: Notifications.AndroidNotificationPriority.MAX,
+          interruptionLevel: request.content.interruptionLevel,
+          categoryIdentifier: request.content.categoryIdentifier,
+          data: request.content.data,
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+          seconds: request.delaySec,
+          channelId: request.channelId,
+        },
+      });
+    },
+    cancel: async (identifiers) => {
+      const Notifications = await import('expo-notifications');
+      await Promise.all(identifiers.map((id) => Notifications.cancelScheduledNotificationAsync(id)));
+      await Promise.all(identifiers.map((id) => Notifications.dismissNotificationAsync(id)));
+    },
+  };
+}
+
+/** Web has no background alarm; callers show the in-app preview instead. */
+function createWebDriver(): AlarmDriver {
+  return {
+    ensurePermission: async () => false,
+    setupChannelAndCategory: async () => undefined,
+    schedule: async () => undefined,
+    cancel: async () => undefined,
+  };
+}
+
+export function createAlarmDriver(): AlarmDriver {
+  return Platform.OS === 'web' ? createWebDriver() : createNativeDriver();
+}
+
+async function scheduleWithNag(
+  delaySec: number,
+  driver: AlarmDriver,
+): Promise<boolean> {
+  try {
+    if (!(await driver.ensurePermission())) return false;
+    await driver.setupChannelAndCategory(buildAlarmChannel(), ALARM_ACTIONS);
+    const mainId = nextId('alarm');
+    const nagId = nextId('alarm-nag');
+    await driver.schedule(buildAlarmRequest(mainId, delaySec, false));
+    pendingIds.add(mainId);
+    await driver.schedule(buildAlarmRequest(nagId, delaySec + NAG_DELAY_SEC, true));
+    pendingIds.add(nagId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Schedules an urgent alarm in `delaySec` seconds plus a +2 min nag. Returns true when armed. */
+export function scheduleAlarmReminder(
+  delaySec: number,
+  driver: AlarmDriver = createAlarmDriver(),
+): Promise<boolean> {
+  return scheduleWithNag(delaySec, driver);
+}
+
+/** Clears pending alarms and nags, then re-arms them `minutes` from now. */
+export async function snoozeAlarmReminder(
+  minutes: number = DEFAULT_SNOOZE_MIN,
+  driver: AlarmDriver = createAlarmDriver(),
+): Promise<boolean> {
+  await cancelPendingAlarms(driver);
+  return scheduleWithNag(minutes * 60, driver);
+}
+
+/** Cancels scheduled alarms/nags and dismisses any delivered ones. Called when a session starts. */
+export async function cancelPendingAlarms(driver: AlarmDriver = createAlarmDriver()): Promise<void> {
+  const ids = [...pendingIds];
+  pendingIds.clear();
+  if (ids.length === 0) return;
+  try {
+    await driver.cancel(ids);
+  } catch {
+    // Runtime unavailable; nothing to cancel.
+  }
+}
+
+export function isAlarmData(data: unknown): boolean {
+  if (typeof data !== 'object' || data === null) return false;
+  return (data as { kind?: unknown }).kind === ALARM_KIND;
+}
