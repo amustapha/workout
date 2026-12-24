@@ -1,11 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, BackHandler, Easing, Platform, StatusBar, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { AppText, Button, Icon } from '../src/components/ui';
 import { triggerHaptic } from '../src/platform/haptics';
 import { createPlatformAudioDriver } from '../src/services/audio';
-import { DEFAULT_SNOOZE_MIN, cancelPendingAlarms, snoozeAlarmReminder } from '../src/services/notifications';
+import {
+  DEFAULT_SNOOZE_MIN,
+  cancelPendingAlarms,
+  disarmAlarmSession,
+  isAlarmSessionArmed,
+  snoozeAlarmReminder,
+} from '../src/services/notifications';
 import { CONTENT_MAX_WIDTH, USE_NATIVE_DRIVER, useReducedMotion } from '../src/theme';
 import { useWorkoutStore } from '../src/state/workout-store';
 import type { ScheduledOccurrence } from '../src/domain/types';
@@ -34,8 +40,9 @@ export default function AlarmScreen() {
   const insets = useSafeAreaInsets();
   const { weekPlan } = useWorkoutStore();
   const reduceMotion = useReducedMotion();
+  const [isArmed] = useState(() => isAlarmSessionArmed());
   const pulse = useRef(new Animated.Value(0)).current;
-  const ringing = useRef(true);
+  const ringing = useRef(isArmed);
   const audio = useMemo(() => createPlatformAudioDriver(), []);
 
   const stopAlarm = useCallback(() => {
@@ -44,7 +51,13 @@ export default function AlarmScreen() {
   }, [audio]);
 
   useEffect(() => {
-    if (reduceMotion) return undefined;
+    if (!isArmed) {
+      router.replace('/');
+    }
+  }, [isArmed, router]);
+
+  useEffect(() => {
+    if (!isArmed || reduceMotion) return undefined;
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulse, { toValue: 1, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: USE_NATIVE_DRIVER }),
@@ -53,9 +66,11 @@ export default function AlarmScreen() {
     );
     loop.start();
     return () => loop.stop();
-  }, [pulse, reduceMotion]);
+  }, [isArmed, pulse, reduceMotion]);
 
   useEffect(() => {
+    if (!isArmed) return undefined;
+    ringing.current = true;
     let tick = 0;
     const fire = () => {
       if (!ringing.current) return;
@@ -69,17 +84,19 @@ export default function AlarmScreen() {
     return () => {
       clearInterval(id);
       stopAlarm();
+      disarmAlarmSession();
     };
-  }, [audio, stopAlarm]);
+  }, [audio, isArmed, stopAlarm]);
 
   useEffect(() => {
-    if (Platform.OS !== 'android') return undefined;
+    if (!isArmed || Platform.OS !== 'android') return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => ringing.current);
     return () => sub.remove();
-  }, []);
+  }, [isArmed]);
 
   const handleStart = () => {
     stopAlarm();
+    disarmAlarmSession();
     void cancelPendingAlarms();
     const next = pickNextOccurrence(weekPlan?.occurrences ?? []);
     if (!next) {
@@ -91,9 +108,14 @@ export default function AlarmScreen() {
 
   const handleSnooze = () => {
     stopAlarm();
+    disarmAlarmSession();
     void snoozeAlarmReminder(DEFAULT_SNOOZE_MIN);
     router.replace('/');
   };
+
+  if (!isArmed) {
+    return null;
+  }
 
   const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.18] });
   const glow = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0.9] });

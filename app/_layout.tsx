@@ -14,6 +14,7 @@ import { AppThemeProvider, useTheme } from '../src/theme';
 import {
   ALARM_ACTION_SNOOZE,
   DEFAULT_SNOOZE_MIN,
+  armAlarmSession,
   isAlarmData,
   snoozeAlarmReminder,
 } from '../src/services/notifications';
@@ -88,6 +89,7 @@ function useAlarmNotificationRouting() {
       .then((Notifications) => {
         if (cancelled) return;
         const openAlarm = () => {
+          armAlarmSession('notification');
           if (pathRef.current !== '/alarm') router.push('/alarm');
         };
         void Notifications.getLastNotificationResponseAsync().then((last) => {
