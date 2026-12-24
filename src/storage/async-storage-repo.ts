@@ -22,6 +22,9 @@ export interface StorageBackend {
   setItem(key: string, value: string): Promise<void>;
   removeItem(key: string): Promise<void>;
   getAllKeys(): Promise<readonly string[]>;
+  multiGet?(keys: readonly string[]): Promise<readonly (readonly [string, string | null])[]>;
+  multiSet?(keyValuePairs: ReadonlyArray<readonly [string, string]>): Promise<void>;
+  multiRemove?(keys: readonly string[]): Promise<void>;
 }
 
 export function createMemoryStorageBackend(): StorageBackend {
@@ -35,6 +38,17 @@ export function createMemoryStorageBackend(): StorageBackend {
       map.delete(key);
     },
     getAllKeys: async () => [...map.keys()],
+    multiGet: async (keys) => keys.map((key) => [key, map.get(key) ?? null] as const),
+    multiSet: async (pairs) => {
+      for (const [key, value] of pairs) {
+        map.set(key, value);
+      }
+    },
+    multiRemove: async (keys) => {
+      for (const key of keys) {
+        map.delete(key);
+      }
+    },
   };
 }
 
@@ -121,6 +135,7 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
   private readonly retentionDays: number;
   private ready: Promise<void> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
+  private lastPrunedDay: string | null = null;
 
   constructor(options: AsyncStorageRepositoryOptions) {
     this.backend = options.backend;
@@ -160,6 +175,55 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
 
   private async writeJson(name: string, value: unknown): Promise<void> {
     await this.backend.setItem(this.key(name), JSON.stringify(value));
+  }
+
+  private async readMultiRawJson(names: readonly string[]): Promise<Map<string, unknown>> {
+    const out = new Map<string, unknown>();
+    if (names.length === 0) return out;
+    if (this.backend.multiGet) {
+      const pairs = await this.backend.multiGet(names.map((n) => this.key(n)));
+      for (const [fullKey, raw] of pairs) {
+        const name = fullKey.slice(this.prefix.length);
+        if (raw === null) {
+          out.set(name, null);
+          continue;
+        }
+        try {
+          out.set(name, JSON.parse(raw) as unknown);
+        } catch {
+          out.set(name, null);
+        }
+      }
+      return out;
+    }
+    const entries = await Promise.all(names.map(async (n) => [n, await this.readRawJson(n)] as const));
+    for (const [name, parsed] of entries) {
+      out.set(name, parsed);
+    }
+    return out;
+  }
+
+  private async writeMultiJson(entries: ReadonlyArray<readonly [string, unknown]>): Promise<void> {
+    if (entries.length === 0) return;
+    const pairs: Array<readonly [string, string]> = entries.map(([name, value]) => [
+      this.key(name),
+      JSON.stringify(value),
+    ]);
+    if (this.backend.multiSet) {
+      await this.backend.multiSet(pairs);
+      return;
+    }
+    await Promise.all(pairs.map(([k, v]) => this.backend.setItem(k, v)));
+  }
+
+  private async removeMulti(names: readonly string[]): Promise<void> {
+    if (names.length === 0) return;
+    const fullKeys = names.map((n) => this.key(n));
+    if (this.backend.multiRemove) {
+      await this.backend.multiRemove(fullKeys);
+      return;
+    }
+    await Promise.all(fullKeys.map((k) => this.backend.removeItem(k)));
   }
 
   private async keysWithPrefix(sub: string): Promise<string[]> {
@@ -285,28 +349,56 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
   }
 
   upsertOccurrence(occurrence: ScheduledOccurrence): Promise<void> {
-    return this.serialize(async () => {
-      await this.ensureReadyLocked();
-      const name = `occ:${occurrence.localDate}`;
-      const existing = await this.readValidatedList(name, parseScheduledOccurrence);
-      const next = existing.filter((o) => o.id !== occurrence.id);
-      next.push(occurrence);
-      await this.writeJson(name, next);
-      await this.removeFromOtherDates(occurrence);
-    });
+    return this.saveOccurrences([occurrence]);
   }
 
-  /** An occurrence rescheduled to a new date must not linger under its old date. */
-  private async removeFromOtherDates(occurrence: ScheduledOccurrence): Promise<void> {
-    const keep = `occ:${occurrence.localDate}`;
-    for (const k of await this.keysWithPrefix('occ:')) {
-      if (k === keep) continue;
-      const list = await this.readValidatedList(k, parseScheduledOccurrence);
-      if (!list.some((o) => o.id === occurrence.id)) continue;
-      const rest = list.filter((o) => o.id !== occurrence.id);
-      if (rest.length === 0) await this.backend.removeItem(this.key(k));
-      else await this.writeJson(k, rest);
-    }
+  saveOccurrences(occurrences: ScheduledOccurrence[]): Promise<void> {
+    return this.serialize(async () => {
+      await this.ensureReadyLocked();
+      if (occurrences.length === 0) return;
+
+      const incomingById = new Map<string, ScheduledOccurrence>();
+      for (const occ of occurrences) {
+        incomingById.set(occ.id, occ);
+      }
+
+      const incomingByBucket = new Map<string, ScheduledOccurrence[]>();
+      for (const occ of incomingById.values()) {
+        const bucket = `occ:${occ.localDate}`;
+        const list = incomingByBucket.get(bucket);
+        if (list) list.push(occ);
+        else incomingByBucket.set(bucket, [occ]);
+      }
+
+      const existingKeys = await this.keysWithPrefix('occ:');
+      const rawByKey = await this.readMultiRawJson(existingKeys);
+
+      const toSet: Array<readonly [string, ScheduledOccurrence[]]> = [];
+      const toRemove: string[] = [];
+      const handledBuckets = new Set<string>();
+
+      for (const k of existingKeys) {
+        const existing = parseValidList(rawByKey.get(k) ?? null, parseScheduledOccurrence);
+        const kept = existing.filter((o) => !incomingById.has(o.id));
+        const added = incomingByBucket.get(k);
+        if (added) {
+          handledBuckets.add(k);
+          toSet.push([k, [...kept, ...added]]);
+        } else if (kept.length !== existing.length) {
+          if (kept.length === 0) toRemove.push(k);
+          else toSet.push([k, kept]);
+        }
+      }
+
+      for (const [k, added] of incomingByBucket) {
+        if (!handledBuckets.has(k)) {
+          toSet.push([k, added]);
+        }
+      }
+
+      await this.writeMultiJson(toSet);
+      await this.removeMulti(toRemove);
+    });
   }
 
   // ---------- session results ----------
@@ -318,7 +410,10 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
       const chunk = await this.readValidatedList(name, parseSessionResult);
       chunk.push(result);
       await this.writeJson(name, chunk);
-      await this.pruneSessionResultsUnlocked();
+      const parsedMs = Date.parse(result.completedAt);
+      const cutoffMs = this.now().getTime() - this.retentionDays * DAY_MS;
+      const isExpired = Number.isFinite(parsedMs) && parsedMs < cutoffMs;
+      await this.pruneSessionResultsUnlocked(isExpired);
     });
   }
 
@@ -346,11 +441,20 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
   pruneSessionResults(): Promise<void> {
     return this.serialize(async () => {
       await this.ensureReadyLocked();
-      await this.pruneSessionResultsUnlocked();
+      await this.pruneSessionResultsUnlocked(true);
     });
   }
 
-  private async pruneSessionResultsUnlocked(): Promise<void> {
+  private async pruneSessionResultsUnlocked(force = false): Promise<void> {
+    const today = isoDay(this.now().getTime());
+    if (!force) {
+      if (this.lastPrunedDay === today) return;
+      const storedDay = await this.backend.getItem(this.key('lastPruneDay'));
+      if (storedDay === today) {
+        this.lastPrunedDay = today;
+        return;
+      }
+    }
     const cutoffMs = this.now().getTime() - this.retentionDays * DAY_MS;
     const cutoffMonth = isoDay(cutoffMs).slice(0, 7);
     for (const k of await this.keysWithPrefix('results:')) {
@@ -364,6 +468,8 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
       if (keep.length === 0) await this.backend.removeItem(this.key(k));
       else await this.writeJson(k, keep);
     }
+    this.lastPrunedDay = today;
+    await this.backend.setItem(this.key('lastPruneDay'), today);
   }
 
   private async rollUp(results: SessionResult[]): Promise<void> {
@@ -402,8 +508,13 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
   clearAll(): Promise<void> {
     return this.serialize(async () => {
       const all = await this.backend.getAllKeys();
-      await Promise.all(all.filter((k) => k.startsWith(this.prefix)).map((k) => this.backend.removeItem(k)));
+      const owned = all.filter((k) => k.startsWith(this.prefix));
+      if (owned.length > 0) {
+        if (this.backend.multiRemove) await this.backend.multiRemove(owned);
+        else await Promise.all(owned.map((k) => this.backend.removeItem(k)));
+      }
       this.ready = null;
+      this.lastPrunedDay = null;
     });
   }
 }

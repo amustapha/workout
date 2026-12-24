@@ -35,9 +35,12 @@ import { getVariantById } from '../src/data/catalog';
 import type { Joint, SafetyDecision, ScheduledOccurrence, UserProfile } from '../src/domain/types';
 import {
   EXTEND_REST_SEC,
+  PLAYER_CLOCK_POLL_MS,
   buildSessionResult,
   completionPct,
+  computeWallClockTick,
   createPlayerStateFromOccurrence,
+  createWallClockAnchor,
   currentSegment,
   extendRecovery,
   nextSegment,
@@ -54,7 +57,7 @@ import {
   type StopReason,
 } from '../src/engine';
 import { createPlayerAudioController } from '../src/services/audio';
-import { useWorkoutStore } from '../src/state/workout-store';
+import { useWorkoutActions, useWorkoutState } from '../src/state/workout-store';
 import { CONTENT_MAX_WIDTH, useTheme, useThemedStyles, type Theme } from '../src/theme';
 
 type Action =
@@ -90,7 +93,7 @@ export default function PlayerScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ occurrenceId?: string }>();
-  const { profile, safetyDecision, weekPlan } = useWorkoutStore();
+  const { profile, safetyDecision, weekPlan } = useWorkoutState();
   const occurrence = weekPlan?.occurrences.find((o) => o.id === params.occurrenceId);
 
   if (!occurrence || !profile || !safetyDecision) {
@@ -122,7 +125,7 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const s = useThemedStyles(createStyles);
-  const { appendSessionResult } = useWorkoutStore();
+  const { appendSessionResult } = useWorkoutActions();
   const [state, dispatch] = useReducer(reducer, occurrence, createPlayerStateFromOccurrence);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -137,13 +140,14 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
   const running = state.status === 'running';
   useEffect(() => {
     if (!running) return undefined;
-    let last = Date.now();
+    let anchor = createWallClockAnchor(Date.now());
     const id = setInterval(() => {
-      const now = Date.now();
-      const dt = Math.max(1, Math.round((now - last) / 1000));
-      last = now;
-      dispatch({ type: 'tick', dt });
-    }, 1000);
+      const next = computeWallClockTick(anchor, Date.now());
+      anchor = next.anchor;
+      if (next.dtSec > 0) {
+        dispatch({ type: 'tick', dt: next.dtSec });
+      }
+    }, PLAYER_CLOCK_POLL_MS);
     return () => clearInterval(id);
   }, [running]);
 

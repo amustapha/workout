@@ -35,7 +35,7 @@ import { resetWorkoutData } from './reset-data';
 
 export type StoreStatus = 'loading' | 'ready' | 'error';
 
-export interface WorkoutStoreValue {
+export interface WorkoutStateValue {
   status: StoreStatus;
   error: string | null;
   profile: UserProfile | null;
@@ -43,6 +43,9 @@ export interface WorkoutStoreValue {
   weekPlan: WeekPlan | null;
   sessionResults: SessionResult[];
   bootstrapRoute: BootstrapRoute;
+}
+
+export interface WorkoutActionsValue {
   updateOccurrence: (occurrence: ScheduledOccurrence) => Promise<void>;
   updateWeekPlan: (nextPlan: WeekPlan) => Promise<void>;
   appendSessionResult: (result: SessionResult) => Promise<PostSessionRecommendation | null>;
@@ -66,7 +69,10 @@ export interface WorkoutStoreValue {
   refresh: () => Promise<void>;
 }
 
-const WorkoutStoreContext = createContext<WorkoutStoreValue | null>(null);
+export interface WorkoutStoreValue extends WorkoutStateValue, WorkoutActionsValue {}
+
+const WorkoutStateContext = createContext<WorkoutStateValue | null>(null);
+const WorkoutActionsContext = createContext<WorkoutActionsValue | null>(null);
 
 export interface WorkoutProviderProps {
   children: ReactNode;
@@ -80,10 +86,17 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [safetyDecision, setSafetyDecision] = useState<SafetyDecision | null>(null);
   const [weekPlan, setWeekPlan] = useState<WeekPlan | null>(null);
-  const weekPlanRef = useRef<WeekPlan | null>(null);
-  weekPlanRef.current = weekPlan;
   const [sessionResults, setSessionResults] = useState<SessionResult[]>([]);
+  const profileRef = useRef<UserProfile | null>(null);
+  const weekPlanRef = useRef<WeekPlan | null>(null);
+  const sessionResultsRef = useRef<SessionResult[]>([]);
   const lastTriageAnswersRef = useRef<SafetyTriageAnswers>({});
+
+  useEffect(() => {
+    profileRef.current = profile;
+    weekPlanRef.current = weekPlan;
+    sessionResultsRef.current = sessionResults;
+  }, [profile, weekPlan, sessionResults]);
 
   const loadFromStorage = useCallback(async () => {
     const repo = repoRef.current;
@@ -97,6 +110,9 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
         repo.getWeekPlan(getCurrentWeekStartDate()),
         repo.listSessionResults(60),
       ]);
+      profileRef.current = loadedProfile;
+      weekPlanRef.current = loadedPlan;
+      sessionResultsRef.current = loadedResults;
       setProfile(loadedProfile);
       setSafetyDecision(loadedSafety);
       setWeekPlan(loadedPlan);
@@ -130,9 +146,7 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
     const repo = repoRef.current;
     weekPlanRef.current = nextPlan;
     await repo.saveWeekPlan(nextPlan);
-    for (const occ of nextPlan.occurrences) {
-      await repo.upsertOccurrence(occ);
-    }
+    await repo.saveOccurrences(nextPlan.occurrences);
     setWeekPlan(nextPlan);
   }, []);
 
@@ -141,18 +155,20 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       const repo = repoRef.current;
       await repo.appendSessionResult(result);
       // Newest first, matching listSessionResults ordering.
-      const history = sessionResults;
+      const history = sessionResultsRef.current;
+      sessionResultsRef.current = [result, ...history];
       setSessionResults((prev) => [result, ...prev]);
-      const occ = weekPlan?.occurrences.find((o) => o.id === result.occurrenceId);
+      const occ = weekPlanRef.current?.occurrences.find((o) => o.id === result.occurrenceId);
       if (occ) {
         const state = result.completionPct >= 90 ? 'completed' : 'partial';
         await updateOccurrence({ ...occ, state });
       }
-      if (!profile) return null;
+      const currentProfile = profileRef.current;
+      if (!currentProfile) return null;
       // applyPostSessionFeedback expects oldest -> newest history.
-      return applyPostSessionFeedback([...history].reverse(), result, profile);
+      return applyPostSessionFeedback([...history].reverse(), result, currentProfile);
     },
-    [profile, sessionResults, updateOccurrence, weekPlan],
+    [updateOccurrence],
   );
 
   const completeOnboarding = useCallback(
@@ -161,9 +177,9 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       await repo.saveProfile(nextProfile);
       await repo.saveSafetyDecision(nextSafety);
       await repo.saveWeekPlan(nextPlan);
-      for (const occ of nextPlan.occurrences) {
-        await repo.upsertOccurrence(occ);
-      }
+      await repo.saveOccurrences(nextPlan.occurrences);
+      profileRef.current = nextProfile;
+      weekPlanRef.current = nextPlan;
       setProfile(nextProfile);
       setSafetyDecision(nextSafety);
       setWeekPlan(nextPlan);
@@ -184,11 +200,13 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       }
       if (updatedProfile) {
         await repo.saveProfile(updatedProfile);
+        profileRef.current = updatedProfile;
         setProfile(updatedProfile);
       }
       await repo.saveSafetyDecision(decision);
       setSafetyDecision(decision);
       if (isSafetyBlockedState(decision.state)) {
+        weekPlanRef.current = null;
         setWeekPlan(null);
       }
       setStatus('ready');
@@ -207,14 +225,15 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
   }, []);
 
   const acknowledgeClinicianClearance = useCallback(async () => {
-    if (!profile) {
+    const currentProfile = profileRef.current;
+    if (!currentProfile) {
       return null;
     }
-    const nextFlags = profile.capabilityFlags.includes('clinician_cleared')
-      ? [...profile.capabilityFlags]
-      : [...profile.capabilityFlags, 'clinician_cleared' as const];
+    const nextFlags = currentProfile.capabilityFlags.includes('clinician_cleared')
+      ? [...currentProfile.capabilityFlags]
+      : [...currentProfile.capabilityFlags, 'clinician_cleared' as const];
     const updatedProfile: UserProfile = {
-      ...profile,
+      ...currentProfile,
       capabilityFlags: nextFlags,
     };
     const nextSafety = evaluateSafetyTriage(lastTriageAnswersRef.current, updatedProfile);
@@ -225,11 +244,13 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       safetyDecision: nextSafety,
       weekPlan: nextPlan,
     };
-  }, [completeOnboarding, profile]);
+  }, [completeOnboarding]);
 
   const resetAllData = useCallback(async () => {
     await resetWorkoutData(repoRef.current);
+    profileRef.current = null;
     weekPlanRef.current = null;
+    sessionResultsRef.current = [];
     lastTriageAnswersRef.current = {};
     setProfile(null);
     setSafetyDecision(null);
@@ -244,7 +265,7 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
     [profile, safetyDecision],
   );
 
-  const value = useMemo<WorkoutStoreValue>(
+  const stateValue = useMemo<WorkoutStateValue>(
     () => ({
       status,
       error,
@@ -253,6 +274,12 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       weekPlan,
       sessionResults,
       bootstrapRoute,
+    }),
+    [bootstrapRoute, error, profile, safetyDecision, sessionResults, status, weekPlan],
+  );
+
+  const actionsValue = useMemo<WorkoutActionsValue>(
+    () => ({
       updateOccurrence,
       updateWeekPlan,
       appendSessionResult,
@@ -264,32 +291,46 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       refresh: loadFromStorage,
     }),
     [
-      appendSessionResult,
-      sessionResults,
-      updateOccurrence,
-      updateWeekPlan,
       acknowledgeClinicianClearance,
-      bootstrapRoute,
+      appendSessionResult,
       completeOnboarding,
-      error,
       loadFromStorage,
-      profile,
       recordSafetyDecision,
       reopenSafetyScreen,
       resetAllData,
-      safetyDecision,
-      status,
-      weekPlan,
+      updateOccurrence,
+      updateWeekPlan,
     ],
   );
 
-  return <WorkoutStoreContext.Provider value={value}>{children}</WorkoutStoreContext.Provider>;
+  return (
+    <WorkoutActionsContext.Provider value={actionsValue}>
+      <WorkoutStateContext.Provider value={stateValue}>{children}</WorkoutStateContext.Provider>
+    </WorkoutActionsContext.Provider>
+  );
+}
+
+export function useWorkoutState(): WorkoutStateValue {
+  const ctx = useContext(WorkoutStateContext);
+  if (!ctx) {
+    throw new Error('useWorkoutState must be used inside <WorkoutProvider>.');
+  }
+  return ctx;
+}
+
+export function useWorkoutActions(): WorkoutActionsValue {
+  const ctx = useContext(WorkoutActionsContext);
+  if (!ctx) {
+    throw new Error('useWorkoutActions must be used inside <WorkoutProvider>.');
+  }
+  return ctx;
 }
 
 export function useWorkoutStore(): WorkoutStoreValue {
-  const ctx = useContext(WorkoutStoreContext);
-  if (!ctx) {
+  const state = useContext(WorkoutStateContext);
+  const actions = useContext(WorkoutActionsContext);
+  if (!state || !actions) {
     throw new Error('useWorkoutStore must be used inside <WorkoutProvider>.');
   }
-  return ctx;
+  return useMemo(() => ({ ...state, ...actions }), [state, actions]);
 }

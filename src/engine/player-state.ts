@@ -12,6 +12,54 @@ import type { ScheduledOccurrence } from '../domain/types';
 /** Largest wall-clock gap (seconds) a single tick may represent before it is treated as an unexpected pause. */
 export const MAX_TICK_GAP_SEC = 3;
 export const EXTEND_REST_SEC = 15;
+/** Sub-second poll cadence for wall-clock anchored ticking; only dispatches when a whole second elapses. */
+export const PLAYER_CLOCK_POLL_MS = 250;
+
+export interface WallClockAnchor {
+  /** Wall-clock timestamp (ms) at which the current continuous run started. */
+  anchorMs: number;
+  /** Whole seconds already dispatched since `anchorMs`. */
+  dispatchedSec: number;
+  /** Most recent wall-clock observation (ms), used to detect unexpected suspend gaps. */
+  lastObservedMs: number;
+}
+
+export interface WallClockTickResult {
+  dtSec: number;
+  anchor: WallClockAnchor;
+}
+
+export function createWallClockAnchor(nowMs: number): WallClockAnchor {
+  return { anchorMs: nowMs, dispatchedSec: 0, lastObservedMs: nowMs };
+}
+
+/**
+ * Computes whole elapsed seconds from a fixed wall-clock anchor so sub-second interval jitter never
+ * accumulates into drift, while still flagging suspend gaps larger than `MAX_TICK_GAP_SEC`.
+ */
+export function computeWallClockTick(anchor: WallClockAnchor, nowMs: number): WallClockTickResult {
+  if (nowMs < anchor.lastObservedMs) {
+    return { dtSec: 0, anchor: createWallClockAnchor(nowMs) };
+  }
+  const gapMs = nowMs - anchor.lastObservedMs;
+  if (gapMs > MAX_TICK_GAP_SEC * 1000) {
+    const gapSec = Math.max(MAX_TICK_GAP_SEC + 1, Math.ceil(gapMs / 1000));
+    return {
+      dtSec: gapSec,
+      anchor: createWallClockAnchor(nowMs),
+    };
+  }
+  const targetElapsedSec = Math.floor((nowMs - anchor.anchorMs) / 1000);
+  const dtSec = Math.max(0, targetElapsedSec - anchor.dispatchedSec);
+  return {
+    dtSec,
+    anchor: {
+      anchorMs: anchor.anchorMs,
+      dispatchedSec: anchor.dispatchedSec + dtSec,
+      lastObservedMs: nowMs,
+    },
+  };
+}
 
 export type PlayerStatus = 'ready' | 'running' | 'paused' | 'finished' | 'stopped';
 export type PauseReason = 'user' | 'unexpected' | 'safety_break' | 'safety_drawer';
@@ -118,6 +166,7 @@ function advance(state: PlayerState): PlayerState {
  */
 export function tickPlayer(state: PlayerState, dtSec = 1): PlayerState {
   if (state.status !== 'running') return state;
+  if (dtSec <= 0) return state;
   if (dtSec > MAX_TICK_GAP_SEC) return pausePlayer(state, 'unexpected');
   let next = state;
   for (let i = 0; i < dtSec && next.status === 'running'; i += 1) {

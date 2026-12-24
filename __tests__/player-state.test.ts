@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { CompiledSegment, Zone } from '../src/domain/types';
 import {
   EXTEND_REST_SEC,
+  MAX_TICK_GAP_SEC,
   buildSessionResult,
   completionPct,
   compileWeekPlan,
+  computeWallClockTick,
   createPlayerState,
   createPlayerStateFromOccurrence,
+  createWallClockAnchor,
   currentSegment,
   evaluateSafetyTriage,
   extendRecovery,
@@ -214,5 +217,68 @@ describe('player state machine', () => {
     expect(s.status).toBe('finished');
     expect(s.elapsedSec).toBe(total);
     expect(s.activeModerateSec + s.activeVigorousSec).toBeLessThanOrEqual(total);
+  });
+
+  it('tracks wall-clock elapsed seconds without cumulative drift across jittery ticks', () => {
+    const startMs = 1_700_000_000_000;
+    let anchor = createWallClockAnchor(startMs);
+    let state = startPlayer(createPlayerState([seg('long', 'work', 'main', 120, 3, true)]));
+
+    // Simulate 25 callbacks each firing 40ms late (1040ms apart = 26_000ms total wall time).
+    let nowMs = startMs;
+    for (let i = 0; i < 25; i += 1) {
+      nowMs += 1040;
+      const tick = computeWallClockTick(anchor, nowMs);
+      anchor = tick.anchor;
+      if (tick.dtSec > 0) {
+        state = tickPlayer(state, tick.dtSec);
+      }
+    }
+    expect(state.elapsedSec).toBe(26);
+    expect(state.remainingSec).toBe(94);
+
+    // Sub-second polls dispatch only when whole seconds cross.
+    let dispatches = 0;
+    for (let i = 0; i < 4; i += 1) {
+      nowMs += 250;
+      const tick = computeWallClockTick(anchor, nowMs);
+      anchor = tick.anchor;
+      if (tick.dtSec > 0) {
+        dispatches += 1;
+        state = tickPlayer(state, tick.dtSec);
+      }
+    }
+    expect(dispatches).toBe(1);
+    expect(state.elapsedSec).toBe(27);
+  });
+
+  it('triggers unexpected pause on wall-clock suspend gaps and re-anchors cleanly on clock rollback', () => {
+    const startMs = 1_700_000_000_000;
+    let anchor = createWallClockAnchor(startMs);
+    let state = startPlayer(createPlayerState(TIMELINE));
+
+    // Advance 4s normally.
+    const t1 = computeWallClockTick(anchor, startMs + 2000);
+    anchor = t1.anchor;
+    state = tickPlayer(state, t1.dtSec);
+    const t2 = computeWallClockTick(anchor, startMs + 4000);
+    anchor = t2.anchor;
+    state = tickPlayer(state, t2.dtSec);
+    expect(currentSegment(state)?.id).toBe('warm');
+    expect(state.remainingSec).toBe(1);
+
+    // Clock rollback does not advance or stall.
+    const rollback = computeWallClockTick(anchor, startMs + 3000);
+    expect(rollback.dtSec).toBe(0);
+    anchor = rollback.anchor;
+
+    // Suspend gap > MAX_TICK_GAP_SEC pauses without advancing into the next segment.
+    const suspend = computeWallClockTick(anchor, startMs + 3000 + (MAX_TICK_GAP_SEC + 2) * 1000);
+    expect(suspend.dtSec).toBeGreaterThan(MAX_TICK_GAP_SEC);
+    state = tickPlayer(state, suspend.dtSec);
+    expect(state.status).toBe('paused');
+    expect(state.wasUnexpectedPause).toBe(true);
+    expect(currentSegment(state)?.id).toBe('warm');
+    expect(state.remainingSec).toBe(1);
   });
 });

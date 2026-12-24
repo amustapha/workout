@@ -33,6 +33,8 @@ const PROP = '#6B7280';
 const MISTAKE = '#92400E';
 const ACCENT = '#1765A3';
 const BREATH_RING = '#0D9488';
+/** Throttle SVG pose reconciliation to ~30fps to cut JS/SVG work on mobile. */
+const MIN_FRAME_STEP_MS = 33;
 
 function movementCueFor(variant: MovementVariant, isIsometric: boolean, showMistake: boolean): string {
   if (showMistake) return getFrameCaption(variant, 'mistake');
@@ -246,10 +248,17 @@ export const MovementIllustration = memo(function MovementIllustration({
     let rafId = 0;
     const tick = (now: number) => {
       const prev = lastTimeRef.current;
-      lastTimeRef.current = now;
-      if (prev !== null) {
-        const dt = Math.min(Math.max(now - prev, 0), 100);
-        setProgress((p) => wrapProgress(p + dt / cycleDurationMs));
+      if (prev === null) {
+        lastTimeRef.current = now;
+      } else {
+        const elapsed = now - prev;
+        if (elapsed < 0) {
+          lastTimeRef.current = now;
+        } else if (elapsed >= MIN_FRAME_STEP_MS) {
+          lastTimeRef.current = now;
+          const dt = Math.min(elapsed, 100);
+          setProgress((p) => wrapProgress(p + dt / cycleDurationMs));
+        }
       }
       rafId = requestAnimationFrame(tick);
     };
