@@ -123,6 +123,54 @@ const dark: Palette = {
 
 export const PALETTES = { light, dark } as const;
 
+/**
+ * Semantic roles for surfaces that intentionally ignore the light/dark palette:
+ * the alarm screen (always dark), the exercise illustration plate (always light)
+ * and the colorblind-safe muscle map (P/S/T hues + hatch/dash encodings).
+ */
+export const COLOR_ROLES = {
+  alarm: {
+    bg: '#12112A',
+    halo: '#25235A',
+    gold: '#FFC857',
+    sub: '#F5F3FF',
+  },
+  illustration: {
+    ink: '#1F2937',
+    far: '#9CA3AF',
+    prop: '#6B7280',
+    mistake: '#92400E',
+    mistakeSoft: '#FEF3C7',
+    accent: '#1765A3',
+    breathRing: '#0D9488',
+    shapeFill: '#E5E7EB',
+    head: '#FFFFFF',
+    held: '#374151',
+    badgeText: '#312E81',
+    badgeBg: '#E6E4FB',
+    phaseText: '#0F4C81',
+    phaseBg: '#DCEEFB',
+    progressTrack: '#E5E7EB',
+  },
+  muscleMap: {
+    primary: '#B83A16',
+    primaryStroke: '#6E2210',
+    secondary: '#1765A3',
+    targetTissue: '#7042A1',
+    targetTissueFill: 'rgba(112,66,161,0.2)',
+    stabilizer: '#6B7280',
+    inactiveFill: '#EEF0F3',
+    inactiveStroke: '#CBD0D8',
+    hatchBg: '#DCEBF7',
+    bodyFill: '#F7F8FA',
+    bodyStroke: '#9AA1AD',
+    markerFill: '#FFFFFF',
+    label: '#374151',
+    chipBg: '#FFFFFF',
+    chipText: '#1F2937',
+  },
+} as const;
+
 /** Nunito families keyed by weight. Custom fonts carry their weight in the family name. */
 export const FONTS = {
   medium: 'Nunito_500Medium',

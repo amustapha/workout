@@ -21,18 +21,19 @@ import {
   type InterpolatedPoseFrame,
 } from '../data/pose-interpolation';
 import type { MovementVariant } from '../domain/types';
-import { useReducedMotion, useTheme, useThemedStyles, type Theme } from '../theme';
+import { COLOR_ROLES, useReducedMotion, useTheme, useThemedStyles, type Theme } from '../theme';
 import { AppText } from './ui/AppText';
 import { IconButton } from './ui/Bits';
 import { Chip } from './ui/Chip';
 
 // Figures are always drawn on a light "plate" so line art reads the same in light and dark themes.
-const INK = '#1F2937';
-const FAR = '#9CA3AF';
-const PROP = '#6B7280';
-const MISTAKE = '#92400E';
-const ACCENT = '#1765A3';
-const BREATH_RING = '#0D9488';
+const IL = COLOR_ROLES.illustration;
+const INK = IL.ink;
+const FAR = IL.far;
+const PROP = IL.prop;
+const MISTAKE = IL.mistake;
+const ACCENT = IL.accent;
+const BREATH_RING = IL.breathRing;
 /** Throttle SVG pose reconciliation to ~30fps to cut JS/SVG work on mobile. */
 const MIN_FRAME_STEP_MS = 33;
 
@@ -54,7 +55,7 @@ function arrowPath(a: Arrow): string {
 function ShapeEl({ s, stroke = PROP }: { s: Shape; stroke?: string }) {
   switch (s.t) {
     case 'rect':
-      return <Rect x={s.x} y={s.y} width={s.w} height={s.h} fill="#E5E7EB" stroke={stroke} strokeWidth={0.8} />;
+      return <Rect x={s.x} y={s.y} width={s.w} height={s.h} fill={IL.shapeFill} stroke={stroke} strokeWidth={0.8} />;
     case 'circle':
       return <Circle cx={s.cx} cy={s.cy} r={s.r} fill="none" stroke={stroke} strokeWidth={1.6} />;
     case 'line':
@@ -148,8 +149,8 @@ export const PoseFigure = memo(function PoseFigure({
       <Seg a={j.knee} b={j.ankle} color={ink} />
       <Seg a={j.shoulder} b={j.elbow} color={ink} w={2.8} />
       <Seg a={j.elbow} b={j.wrist} color={ink} w={2.8} />
-      <Circle cx={j.head[0]} cy={j.head[1]} r={5.5} fill="#FFFFFF" stroke={ink} strokeWidth={2.4} />
-      {pose.held ? <Rect x={j.wrist[0] - 3.5} y={j.wrist[1] - 2} width={7} height={4} rx={1} fill="#374151" /> : null}
+      <Circle cx={j.head[0]} cy={j.head[1]} r={5.5} fill={IL.head} stroke={ink} strokeWidth={2.4} />
+      {pose.held ? <Rect x={j.wrist[0] - 3.5} y={j.wrist[1] - 2} width={7} height={4} rx={1} fill={IL.held} /> : null}
       {minimal ? null : (
         <Circle cx={pose.landmark.x} cy={pose.landmark.y} r={3.4} fill="none" stroke={ACCENT} strokeWidth={1.2} />
       )}
@@ -168,7 +169,7 @@ export const PoseFigure = memo(function PoseFigure({
           ))}
       {mistake ? (
         <G>
-          <Circle cx={90} cy={2} r={6} fill="#FEF3C7" stroke={MISTAKE} strokeWidth={1.4} />
+          <Circle cx={90} cy={2} r={6} fill={IL.mistakeSoft} stroke={MISTAKE} strokeWidth={1.4} />
           <SvgText x={90} y={5.4} fontSize={9} fontWeight="700" fill={MISTAKE} textAnchor="middle">
             ✕
           </SvgText>
@@ -458,8 +459,8 @@ const createStyles = (t: Theme) =>
     },
     badges: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
     badge: {
-      color: '#312E81',
-      backgroundColor: '#E6E4FB',
+      color: IL.badgeText,
+      backgroundColor: IL.badgeBg,
       borderRadius: 10,
       paddingHorizontal: 8,
       paddingVertical: 3,
@@ -473,18 +474,18 @@ const createStyles = (t: Theme) =>
       marginLeft: 'auto',
     },
     phasePillActive: {
-      color: '#0F4C81',
-      backgroundColor: '#DCEEFB',
+      color: IL.phaseText,
+      backgroundColor: IL.phaseBg,
     },
     phasePillMistake: {
-      color: '#92400E',
-      backgroundColor: '#FEF3C7',
+      color: IL.mistake,
+      backgroundColor: IL.mistakeSoft,
     },
     progressTrack: {
       width: '82%',
       height: 3,
       borderRadius: 2,
-      backgroundColor: '#E5E7EB',
+      backgroundColor: IL.progressTrack,
       overflow: 'hidden',
       marginTop: 2,
     },

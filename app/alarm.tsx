@@ -3,6 +3,7 @@ import { Animated, BackHandler, Easing, Platform, StatusBar, StyleSheet, View } 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { AppText, Button, Icon } from '../src/components/ui';
+import { todayLocalDate } from '../src/components/home/home-helpers';
 import { triggerHaptic } from '../src/platform/haptics';
 import { createPlatformAudioDriver } from '../src/services/audio';
 import {
@@ -12,13 +13,11 @@ import {
   isAlarmSessionArmed,
   snoozeAlarmReminder,
 } from '../src/services/notifications';
-import { CONTENT_MAX_WIDTH, USE_NATIVE_DRIVER, useReducedMotion } from '../src/theme';
+import { COLOR_ROLES, CONTENT_MAX_WIDTH, USE_NATIVE_DRIVER, useReducedMotion } from '../src/theme';
 import { useWorkoutStore } from '../src/state/workout-store';
 import type { ScheduledOccurrence } from '../src/domain/types';
 
-const INDIGO = '#12112A';
-const INDIGO_SOFT = '#25235A';
-const GOLD = '#FFC857';
+const { bg: INDIGO, halo: INDIGO_SOFT, gold: GOLD, sub: SUB } = COLOR_ROLES.alarm;
 const ALERT_INTERVAL_MS = 2500;
 const SPEAK_EVERY = 4;
 
@@ -28,9 +27,7 @@ function sortKey(o: ScheduledOccurrence): string {
 
 function pickNextOccurrence(occurrences: readonly ScheduledOccurrence[]): ScheduledOccurrence | undefined {
   const planned = occurrences.filter((o) => o.state === 'planned');
-  const today = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const todayKey = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  const todayKey = todayLocalDate();
   const sorted = [...planned].sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
   return sorted.find((o) => o.localDate >= todayKey) ?? sorted[0];
 }
@@ -170,6 +167,6 @@ const styles = StyleSheet.create({
   badgeWrap: { width: 220, height: 220, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
   badge: { width: 112, height: 112, borderRadius: 56, backgroundColor: GOLD, alignItems: 'center', justifyContent: 'center' },
   title: { color: GOLD, textAlign: 'center' },
-  sub: { color: '#F5F3FF', textAlign: 'center' },
+  sub: { color: SUB, textAlign: 'center' },
   actions: { gap: 12, width: '100%', maxWidth: CONTENT_MAX_WIDTH, alignSelf: 'center' },
 });
