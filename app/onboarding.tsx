@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Step1Goal } from '../src/components/onboarding/Step1Goal';
 import { Step2Body } from '../src/components/onboarding/Step2Body';
@@ -9,7 +9,7 @@ import { Step4EquipmentJoints } from '../src/components/onboarding/Step4Equipmen
 import { Step5Stamina } from '../src/components/onboarding/Step5Stamina';
 import { Step6Safety, type BooleanTriageKey } from '../src/components/onboarding/Step6Safety';
 import { Step7Preview } from '../src/components/onboarding/Step7Preview';
-import { AppText, Button, FadeIn } from '../src/components/ui';
+import { AppText, Button, FadeIn, useBottomInset } from '../src/components/ui';
 import type { ConditionFlag, Joint, TimeWindow } from '../src/domain/types';
 import {
   canGenerateWorkout,
@@ -29,7 +29,7 @@ const TOTAL_STEPS = 7;
 
 export default function OnboardingScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const bottomInset = useBottomInset();
   const { completeOnboarding, recordSafetyDecision } = useWorkoutActions();
   const styles = useThemedStyles(createStyles);
   const reduced = useReducedMotion();
@@ -321,7 +321,7 @@ export default function OnboardingScreen() {
           </FadeIn>
         </ScrollView>
 
-        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 0) }]}>
+        <View style={[styles.footer, { paddingBottom: bottomInset }]}>
           <View style={styles.footerInner}>
             {step > 1 ? (
               <Button

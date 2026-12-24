@@ -5,7 +5,7 @@ import type { VariantSwapReason } from '../engine';
 import { CONTENT_MAX_WIDTH, useTheme, useThemedStyles, type Theme } from '../theme';
 import { MovementIllustration } from './MovementIllustration';
 import { MuscleMapSvg } from './MuscleMapSvg';
-import { AppText, Banner, Button, Card, FadeIn, IconButton, Pill } from './ui';
+import { AppText, Banner, Button, Card, FadeIn, IconButton, Pill, useBottomInset } from './ui';
 
 export interface ExerciseDetailModalProps {
   variantId: string | null;
@@ -35,6 +35,7 @@ const PATTERN_WORDS: Record<string, string> = {
 export function ExerciseDetailModal({ variantId, visible, onClose, onSwap, swapMessage }: ExerciseDetailModalProps) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const bottomPad = useBottomInset(t.space.xl);
   const styles = useThemedStyles(createStyles);
   const variant = variantId ? getVariantById(variantId) : undefined;
   // Unmount fully when closed: a lingering web Modal portal can swallow taps.
@@ -53,7 +54,7 @@ export function ExerciseDetailModal({ variantId, visible, onClose, onSwap, swapM
         testID="exercise-detail-modal"
       >
         <ScrollView
-          contentContainerStyle={[styles.content, { paddingBottom: t.space.xl + Math.max(insets.bottom, 0) }]}
+          contentContainerStyle={[styles.content, { paddingBottom: bottomPad }]}
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.header}>
