@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Modal, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Animated, Easing, ScrollView, StyleSheet, View } from 'react-native';
 import { JOINTS, type Joint } from '../../domain/types';
-import { CONTENT_MAX_WIDTH, USE_NATIVE_DRIVER, useReducedMotion, useTheme, useThemedStyles, type Theme } from '../../theme';
-import { AppText, Button, Chip, Icon, PressableScale, type IconName } from '../ui';
+import { USE_NATIVE_DRIVER, useReducedMotion, useTheme, useThemedStyles, type Theme } from '../../theme';
+import { AppText, BottomSheet, Button, Chip, Icon, PressableScale, type IconName } from '../ui';
 
 export const EMERGENCY_SYMPTOMS = [
   'Chest pain or pressure',
@@ -97,7 +96,6 @@ export function SafetyDrawer({
   onBreakEnd,
 }: SafetyDrawerProps) {
   const t = useTheme();
-  const insets = useSafeAreaInsets();
   const styles = useThemedStyles(createStyles);
   const [view, setView] = useState<View_>('menu');
   const [joint, setJoint] = useState<Joint>('knee');
@@ -115,20 +113,7 @@ export function SafetyDrawer({
   if (!visible) return null;
 
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={close}>
-      <View style={styles.backdrop}>
-        <View
-          style={[
-            styles.sheet,
-            {
-              paddingBottom: Math.max(insets.bottom, 0),
-              paddingLeft: Math.max(insets.left, 0),
-              paddingRight: Math.max(insets.right, 0),
-            },
-          ]}
-          testID="safety-drawer"
-        >
-          <View style={styles.handle} />
+    <BottomSheet visible onClose={close} testID="safety-drawer">
           <ScrollView contentContainerStyle={styles.content}>
             <AppText variant="title" accessibilityRole="header">
               Not feeling well?
@@ -228,9 +213,7 @@ export function SafetyDrawer({
               </>
             ) : null}
           </ScrollView>
-        </View>
-      </View>
-    </Modal>
+    </BottomSheet>
   );
 }
 
@@ -242,24 +225,6 @@ const guideStyles = StyleSheet.create({
 
 const createStyles = (t: Theme) =>
   StyleSheet.create({
-    backdrop: { flex: 1, backgroundColor: t.colors.backdrop, justifyContent: 'flex-end' },
-    sheet: {
-      maxHeight: '92%',
-      backgroundColor: t.colors.bg,
-      borderTopLeftRadius: t.radii.xxl,
-      borderTopRightRadius: t.radii.xxl,
-      width: '100%',
-      maxWidth: CONTENT_MAX_WIDTH,
-      alignSelf: 'center',
-    },
-    handle: {
-      width: 44,
-      height: 5,
-      borderRadius: 3,
-      backgroundColor: t.colors.borderStrong,
-      alignSelf: 'center',
-      marginTop: 10,
-    },
     content: { padding: t.space.xl, gap: 12 },
     list: { gap: 8 },
     option: {

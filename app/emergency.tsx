@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Linking, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { AppText, Banner, Button, Icon } from '../src/components/ui';
+import { AppText, Banner, Button, Icon, useBottomInset } from '../src/components/ui';
 import { CONTENT_MAX_WIDTH, useTheme, useThemedStyles, type Theme } from '../src/theme';
 import { getLocalizedEmergencyGuidance, isSafetyBlockedState } from '../src/engine';
 import { useWorkoutStore } from '../src/state/workout-store';
@@ -10,7 +10,6 @@ import { useWorkoutStore } from '../src/state/workout-store';
 export default function EmergencyScreen() {
   const router = useRouter();
   const t = useTheme();
-  const insets = useSafeAreaInsets();
   const styles = useThemedStyles(createStyles);
   const {
     profile,
@@ -65,7 +64,7 @@ export default function EmergencyScreen() {
     }
   };
 
-  const contentBottomPadding = t.space.xl + Math.max(insets.bottom, 0);
+  const contentBottomPadding = useBottomInset(t.space.xl);
 
   if (isReviewMode) {
     return (

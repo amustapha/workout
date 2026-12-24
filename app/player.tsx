@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { cancelPendingAlarms } from '../src/services/notifications';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ExerciseDetailModal } from '../src/components/ExerciseDetailModal';
@@ -30,6 +30,7 @@ import {
   PressableScale,
   ProgressRing,
   Segmented,
+  useBottomInset,
 } from '../src/components/ui';
 import { getVariantById } from '../src/data/catalog';
 import type { Joint, SafetyDecision, ScheduledOccurrence, UserProfile } from '../src/domain/types';
@@ -91,7 +92,7 @@ function reducer(state: PlayerState, action: Action): PlayerState {
 export default function PlayerScreen() {
   const router = useRouter();
   const t = useTheme();
-  const insets = useSafeAreaInsets();
+  const bottomInset = useBottomInset();
   const params = useLocalSearchParams<{ occurrenceId?: string }>();
   const { profile, safetyDecision, weekPlan } = useWorkoutState();
   const occurrence = weekPlan?.occurrences.find((o) => o.id === params.occurrenceId);
@@ -99,7 +100,7 @@ export default function PlayerScreen() {
   if (!occurrence || !profile || !safetyDecision) {
     return (
       <SafeAreaView
-        style={[styles.center, { backgroundColor: t.colors.bg, paddingBottom: 24 + Math.max(insets.bottom, 0) }]}
+        style={[styles.center, { backgroundColor: t.colors.bg, paddingBottom: 24 + bottomInset }]}
         edges={['top', 'left', 'right']}
       >
         <AppText variant="title">Session not found</AppText>
@@ -123,7 +124,7 @@ type Visual = 'movement' | 'muscles';
 function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionProps) {
   const router = useRouter();
   const t = useTheme();
-  const insets = useSafeAreaInsets();
+  const bottomInset = useBottomInset();
   const s = useThemedStyles(createStyles);
   const { appendSessionResult } = useWorkoutActions();
   const [state, dispatch] = useReducer(reducer, occurrence, createPlayerStateFromOccurrence);
@@ -414,7 +415,7 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
         ) : null}
       </ScrollView>
 
-      <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 0) }]}>
+      <View style={[s.bar, { paddingBottom: bottomInset }]}>
         <View style={s.barInner}>
           {ready ? (
             <Button

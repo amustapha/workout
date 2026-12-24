@@ -8,13 +8,15 @@ import {
   describeMuscleRoles,
   resolveGroupRoles,
 } from '../data/muscle-map-geometry';
-import { useTheme } from '../theme';
+import { COLOR_ROLES, useTheme } from '../theme';
+
+const MM = COLOR_ROLES.muscleMap;
 
 export const MUSCLE_ROLE_COLORS = {
-  primary: '#B83A16',
-  secondary: '#1765A3',
-  target_tissue: '#7042A1',
-  stabilizer: '#6B7280',
+  primary: MM.primary,
+  secondary: MM.secondary,
+  target_tissue: MM.targetTissue,
+  stabilizer: MM.stabilizer,
 } as const;
 
 const ROLE_LETTER: Partial<Record<MuscleRole, string>> = {
@@ -44,12 +46,12 @@ interface RegionStyle {
 function styleFor(role: MuscleRole | undefined, hatchUrl: string, showStabilizers: boolean): RegionStyle {
   switch (role) {
     case 'primary':
-      return { fill: MUSCLE_ROLE_COLORS.primary, stroke: '#6E2210', strokeWidth: 0.8 };
+      return { fill: MUSCLE_ROLE_COLORS.primary, stroke: MM.primaryStroke, strokeWidth: 0.8 };
     case 'secondary':
       return { fill: hatchUrl, stroke: MUSCLE_ROLE_COLORS.secondary, strokeWidth: 1.2 };
     case 'target_tissue':
       return {
-        fill: 'rgba(112,66,161,0.2)',
+        fill: MM.targetTissueFill,
         stroke: MUSCLE_ROLE_COLORS.target_tissue,
         strokeWidth: 1.8,
         strokeDasharray: '1.5 2.5',
@@ -58,9 +60,9 @@ function styleFor(role: MuscleRole | undefined, hatchUrl: string, showStabilizer
       if (showStabilizers) {
         return { fill: 'none', stroke: MUSCLE_ROLE_COLORS.stabilizer, strokeWidth: 1.1, strokeDasharray: '1 2.5' };
       }
-      return { fill: '#EEF0F3', stroke: '#CBD0D8', strokeWidth: 0.6 };
+      return { fill: MM.inactiveFill, stroke: MM.inactiveStroke, strokeWidth: 0.6 };
     default:
-      return { fill: '#EEF0F3', stroke: '#CBD0D8', strokeWidth: 0.6 };
+      return { fill: MM.inactiveFill, stroke: MM.inactiveStroke, strokeWidth: 0.6 };
   }
 }
 
@@ -103,14 +105,14 @@ export const MuscleMapSvg = memo(function MuscleMapSvg({
       >
         <Defs>
           <Pattern id={hatchId} patternUnits="userSpaceOnUse" width={5} height={5} patternTransform="rotate(45)">
-            <Rect width={5} height={5} fill="#DCEBF7" />
+            <Rect width={5} height={5} fill={MM.hatchBg} />
             <Line x1={0} y1={0} x2={0} y2={5} stroke={MUSCLE_ROLE_COLORS.secondary} strokeWidth={2.2} />
           </Pattern>
         </Defs>
         {(['front', 'back'] as const).map((view) => (
           <G key={view} transform={view === 'back' ? `translate(${BACK_OFFSET} 0)` : undefined}>
             {BODY_SILHOUETTE_PATHS.map((d) => (
-              <Path key={d} d={d} fill="#F7F8FA" stroke="#9AA1AD" strokeWidth={1} />
+              <Path key={d} d={d} fill={MM.bodyFill} stroke={MM.bodyStroke} strokeWidth={1} />
             ))}
             {MUSCLE_REGIONS.filter((r) => r.view === view).map((r) => {
               const role = resolved[r.group];
@@ -136,7 +138,7 @@ export const MuscleMapSvg = memo(function MuscleMapSvg({
               const color = MUSCLE_ROLE_COLORS[role];
               return (
                 <G key={`badge-${view}-${r.group}`}>
-                  <Circle cx={r.center[0]} cy={r.center[1]} r={compact ? 6 : 5.5} fill="#FFFFFF" stroke={color} strokeWidth={1.4} />
+                  <Circle cx={r.center[0]} cy={r.center[1]} r={compact ? 6 : 5.5} fill={MM.markerFill} stroke={color} strokeWidth={1.4} />
                   <SvgText
                     x={r.center[0]}
                     y={r.center[1] + 3.4}
@@ -150,7 +152,7 @@ export const MuscleMapSvg = memo(function MuscleMapSvg({
                 </G>
               );
             })}
-            <SvgText x={50} y={211} fontSize={10} fill="#374151" textAnchor="middle" fontWeight="600">
+            <SvgText x={50} y={211} fontSize={10} fill={MM.label} textAnchor="middle" fontWeight="600">
               {view === 'front' ? 'Front' : 'Back'}
             </SvgText>
           </G>
@@ -184,9 +186,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 8,
     paddingVertical: 3,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: MM.chipBg,
   },
-  chipStabilizer: { borderColor: '#6B7280', borderStyle: 'dotted' },
+  chipStabilizer: { borderColor: MM.stabilizer, borderStyle: 'dotted' },
   chipLetter: { fontSize: 12, fontFamily: 'Nunito_900Black' },
-  chipText: { fontSize: 12, fontFamily: 'Nunito_700Bold', color: '#1F2937' },
+  chipText: { fontSize: 12, fontFamily: 'Nunito_700Bold', color: MM.chipText },
 });

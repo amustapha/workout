@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { JOINTS, type EffortFeedback, type Joint } from '../../domain/types';
 import { CONTENT_MAX_WIDTH, useTheme, useThemedStyles, type Theme } from '../../theme';
 import { plainZoneText } from '../effort-helpers';
@@ -15,6 +14,7 @@ import {
   PressableScale,
   ProgressRing,
   ToggleRow,
+  useBottomInset,
   type IconName,
 } from '../ui';
 
@@ -51,7 +51,7 @@ export function SessionFeedbackSheet({
   onDone,
 }: SessionFeedbackSheetProps) {
   const t = useTheme();
-  const insets = useSafeAreaInsets();
+  const bottomPad = useBottomInset(t.space.xl);
   const styles = useThemedStyles(createStyles);
   const [showPain, setShowPain] = useState(Boolean(initialPain));
   const [joint, setJoint] = useState<Joint>(initialPain?.joint ?? 'knee');
@@ -74,7 +74,7 @@ export function SessionFeedbackSheet({
 
   return (
     <ScrollView
-      contentContainerStyle={[styles.content, { paddingBottom: t.space.xl + Math.max(insets.bottom, 0) }]}
+      contentContainerStyle={[styles.content, { paddingBottom: bottomPad }]}
       testID="session-feedback"
     >
       <View style={styles.hero}>
