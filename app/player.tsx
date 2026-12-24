@@ -54,7 +54,7 @@ import {
   type StopReason,
 } from '../src/engine';
 import { createPlayerAudioController } from '../src/services/audio';
-import { useWorkoutStore } from '../src/state/workout-store';
+import { useWorkoutActions, useWorkoutState } from '../src/state/workout-store';
 import { CONTENT_MAX_WIDTH, useTheme, useThemedStyles, type Theme } from '../src/theme';
 
 type Action =
@@ -90,7 +90,7 @@ export default function PlayerScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ occurrenceId?: string }>();
-  const { profile, safetyDecision, weekPlan } = useWorkoutStore();
+  const { profile, safetyDecision, weekPlan } = useWorkoutState();
   const occurrence = weekPlan?.occurrences.find((o) => o.id === params.occurrenceId);
 
   if (!occurrence || !profile || !safetyDecision) {
@@ -122,7 +122,7 @@ function PlayerSession({ occurrence, profile, safetyDecision }: PlayerSessionPro
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const s = useThemedStyles(createStyles);
-  const { appendSessionResult } = useWorkoutStore();
+  const { appendSessionResult } = useWorkoutActions();
   const [state, dispatch] = useReducer(reducer, occurrence, createPlayerStateFromOccurrence);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);

@@ -22,7 +22,7 @@ import {
   type OnboardingDraft,
   type SafetyTriageAnswers,
 } from '../src/engine';
-import { useWorkoutStore } from '../src/state/workout-store';
+import { useWorkoutActions } from '../src/state/workout-store';
 import { CONTENT_MAX_WIDTH, useReducedMotion, useThemedStyles, type Theme } from '../src/theme';
 
 const TOTAL_STEPS = 7;
@@ -30,7 +30,7 @@ const TOTAL_STEPS = 7;
 export default function OnboardingScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { completeOnboarding, recordSafetyDecision } = useWorkoutStore();
+  const { completeOnboarding, recordSafetyDecision } = useWorkoutActions();
   const styles = useThemedStyles(createStyles);
   const reduced = useReducedMotion();
   const [step, setStep] = useState(1);
