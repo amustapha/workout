@@ -15,7 +15,7 @@ import {
   resolveGroupRoles,
 } from '../src/data/muscle-map-geometry';
 import { MUSCLE_DISPLAY_GROUPS } from '../src/domain/types';
-import type { ScheduledOccurrence, SessionResult, UserProfile, WeekPlan } from '../src/domain/types';
+import type { SafetyDecision, ScheduledOccurrence, SessionResult, UserProfile, WeekPlan } from '../src/domain/types';
 import {
   AsyncStorageWorkoutRepository,
   createMemoryStorageBackend,
@@ -28,9 +28,67 @@ const NOW = new Date('2026-12-20T12:00:00Z');
 const make = (extra = {}) =>
   new AsyncStorageWorkoutRepository({ backend: createMemoryStorageBackend(), now: () => NOW, ...extra });
 
-const profile = { id: 'u1', timezone: 'UTC' } as unknown as UserProfile;
-const occ = (id: string, localDate: string, localTime?: string): ScheduledOccurrence =>
-  ({ id, userId: 'u1', localDate, localTime, state: 'planned', blocks: [] }) as unknown as ScheduledOccurrence;
+const profile: UserProfile = {
+  id: 'u1',
+  goalPrimary: 'stamina',
+  ageYears: 35,
+  weightKg: 80,
+  displayWeight: false,
+  preferredUnit: 'metric',
+  sessionFormat: 'standard_30m',
+  daysPerWeek: 3,
+  preferredWindows: ['morning'],
+  timezone: 'UTC',
+  equipment: ['chair'],
+  capacityTier: 1,
+  jointFlags: [],
+  conditionFlags: [],
+  capabilityFlags: [],
+  intensityDisplay: 'talk',
+};
+
+const safetyDecision: SafetyDecision = {
+  state: 'eligible',
+  assessedAt: '2026-12-20T10:00:00Z',
+  policyVersion: 'p1',
+  maxImpactTier: 1,
+  maxZone: 3,
+  excludedTags: [],
+  noRapidFloorTransitions: false,
+  lateVigorousBufferMin: 120,
+  reassessOnChange: true,
+};
+
+const occ = (id: string, localDate: string, localTime?: string): ScheduledOccurrence => {
+  const base: ScheduledOccurrence = {
+    id,
+    userId: 'u1',
+    templateVersion: '1.0.0',
+    localDate,
+    timezone: 'UTC',
+    durationCapSec: 1800,
+    curvePreset: 'flat',
+    blocks: [],
+    state: 'planned',
+  };
+  if (localTime !== undefined) base.localTime = localTime;
+  return base;
+};
+
+const weekPlan: WeekPlan = {
+  id: 'w1',
+  userId: 'u1',
+  weekStartDate: '2026-12-14',
+  timezone: 'UTC',
+  templateId: 'stamina_v1',
+  templateVersion: '1.0.0',
+  safetyPolicyVersion: 'p1',
+  isCalibrationWeek: true,
+  targetActiveAerobicMin: 60,
+  occurrences: [],
+  uncoveredMovementGaps: [],
+  generatedAt: '2026-12-14T08:00:00Z',
+};
 const result = (completedAt: string, extra: Partial<SessionResult> = {}): SessionResult => ({
   occurrenceId: `o-${completedAt}`,
   completedAt,
@@ -56,13 +114,11 @@ describe('AsyncStorageWorkoutRepository', () => {
     await repo.saveProfile(profile);
     expect(await repo.getProfile()).toEqual(profile);
 
-    const decision = { state: 'eligible', policyVersion: 'p1' } as never;
-    await repo.saveSafetyDecision(decision);
-    expect(await repo.getLatestSafetyDecision()).toEqual(decision);
+    await repo.saveSafetyDecision(safetyDecision);
+    expect(await repo.getLatestSafetyDecision()).toEqual(safetyDecision);
 
-    const plan = { id: 'w1', weekStartDate: '2026-12-14' } as unknown as WeekPlan;
-    await repo.saveWeekPlan(plan);
-    expect(await repo.getWeekPlan('2026-12-14')).toEqual(plan);
+    await repo.saveWeekPlan(weekPlan);
+    expect(await repo.getWeekPlan('2026-12-14')).toEqual(weekPlan);
     expect(await repo.getWeekPlan('2026-12-21')).toBeNull();
   });
 
@@ -134,14 +190,14 @@ describe('AsyncStorageWorkoutRepository', () => {
         run: async (b, prefix) => {
           calls.push(2);
           const old = await b.getItem(`${prefix}profile`);
-          if (old) await b.setItem(`${prefix}profile`, JSON.stringify({ ...JSON.parse(old), migrated: true }));
+          if (old) await b.setItem(`${prefix}profile`, JSON.stringify({ ...JSON.parse(old), timezone: 'Europe/Berlin' }));
         },
       },
     ];
     await backend.setItem('workout:schemaVersion', '1');
-    await backend.setItem('workout:profile', JSON.stringify({ id: 'u1' }));
+    await backend.setItem('workout:profile', JSON.stringify(profile));
     const repo = new AsyncStorageWorkoutRepository({ backend, migrations, now: () => NOW });
-    expect(await repo.getProfile()).toEqual({ id: 'u1', migrated: true });
+    expect(await repo.getProfile()).toEqual({ ...profile, timezone: 'Europe/Berlin' });
     expect(calls).toEqual([2]);
     expect(await repo.getSchemaVersion()).toBe(2);
 

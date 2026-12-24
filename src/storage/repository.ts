@@ -26,4 +26,6 @@ export interface WorkoutRepository {
 
   appendSessionResult(result: SessionResult): Promise<void>;
   listSessionResults(limit?: number): Promise<SessionResult[]>;
+
+  clearAll(): Promise<void>;
 }

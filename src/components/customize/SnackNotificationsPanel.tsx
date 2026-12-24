@@ -10,7 +10,12 @@ import {
   scheduleSnackReminders,
   type QuietHours,
 } from '../../platform/notifications';
-import { ALARM_STORAGE_KEY, cancelPendingAlarms, scheduleAlarmReminder } from '../../services/notifications';
+import {
+  ALARM_STORAGE_KEY,
+  armAlarmSession,
+  cancelPendingAlarms,
+  scheduleAlarmReminder,
+} from '../../services/notifications';
 import { useTheme, useThemedStyles, type Theme } from '../../theme';
 import { AppText, Banner, Button, Card, Chip, Icon, Pill, Toggle, ToggleRow } from '../ui';
 
@@ -211,6 +216,7 @@ export function SnackNotificationsPanel({ profile, safety }: SnackNotificationsP
 
   const handleTestAlarm = async () => {
     if (Platform.OS === 'web') {
+      armAlarmSession('test');
       router.push('/alarm');
       return;
     }

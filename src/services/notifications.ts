@@ -10,6 +10,29 @@ export const NAG_DELAY_SEC = 2 * 60;
 export const DEFAULT_SNOOZE_MIN = 5;
 export const ALARM_STORAGE_KEY = 'workout:v1:alarm_reminders';
 
+export type AlarmTriggerSource = 'notification' | 'test';
+
+let armedAlarmSource: AlarmTriggerSource | null = null;
+
+/** Marks an alarm screen session as legitimately triggered (active notification or Test Alarm). */
+export function armAlarmSession(source: AlarmTriggerSource): void {
+  armedAlarmSource = source;
+}
+
+/** Clears the armed alarm session flag so arbitrary /alarm deep links cannot ring. */
+export function disarmAlarmSession(): void {
+  armedAlarmSource = null;
+}
+
+/** Returns true only when an alarm session was explicitly armed. */
+export function isAlarmSessionArmed(): boolean {
+  return armedAlarmSource !== null;
+}
+
+export function getArmedAlarmSource(): AlarmTriggerSource | null {
+  return armedAlarmSource;
+}
+
 export interface AlarmContent {
   title: string;
   body: string;
@@ -216,6 +239,7 @@ export async function snoozeAlarmReminder(
 
 /** Cancels scheduled alarms/nags and dismisses any delivered ones. Called when a session starts. */
 export async function cancelPendingAlarms(driver: AlarmDriver = createAlarmDriver()): Promise<void> {
+  disarmAlarmSession();
   try {
     await driver.cancelAll();
   } catch {
