@@ -54,6 +54,9 @@ UI and application hooks interact exclusively with a clean async `WorkoutReposit
 - `appendSessionResult(result) / listSessionResults(limit?)`
 - `getSchemaVersion() / migrateIfNeeded()`
 
+### Privacy (Local-Only Health Data)
+Profile, safety, plan, and session data are stored on-device in plaintext (`AsyncStorage` on native, `localStorage` on web). There is zero remote sync or telemetry. **Reset** wipes all stored data, including scheduled reminders and alarms.
+
 ### Adapter Roadmap
 1. **MVP Default (`AsyncStorage`):** Backed by `@react-native-async-storage/async-storage` (uses `localStorage` on web automatically).
    - **Versioning & Migrations:** Persist a top-level `schemaVersion` integer key and run deterministic sequential migrations on startup before reading domain records.
