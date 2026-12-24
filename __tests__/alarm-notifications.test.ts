@@ -7,9 +7,13 @@ import {
   ALARM_CATEGORY_ID,
   ALARM_CHANNEL_ID,
   NAG_DELAY_SEC,
+  armAlarmSession,
   buildAlarmChannel,
   cancelPendingAlarms,
+  disarmAlarmSession,
+  getArmedAlarmSource,
   isAlarmData,
+  isAlarmSessionArmed,
   scheduleAlarmReminder,
   snoozeAlarmReminder,
   type AlarmDriver,
@@ -98,5 +102,34 @@ describe('isAlarmData', () => {
     expect(isAlarmData({ kind: 'workout-alarm' })).toBe(true);
     expect(isAlarmData({ kind: 'other' })).toBe(false);
     expect(isAlarmData(null)).toBe(false);
+  });
+});
+
+describe('armed alarm route guard', () => {
+  it('starts disarmed so arbitrary /alarm deep links are blocked', () => {
+    disarmAlarmSession();
+    expect(isAlarmSessionArmed()).toBe(false);
+    expect(getArmedAlarmSource()).toBeNull();
+  });
+
+  it('arms for notification or test triggers and disarms on cancelPendingAlarms or explicit disarm', async () => {
+    const { driver, cancelCount } = spyDriver();
+
+    armAlarmSession('test');
+    expect(isAlarmSessionArmed()).toBe(true);
+    expect(getArmedAlarmSource()).toBe('test');
+
+    disarmAlarmSession();
+    expect(isAlarmSessionArmed()).toBe(false);
+    expect(getArmedAlarmSource()).toBeNull();
+
+    armAlarmSession('notification');
+    expect(isAlarmSessionArmed()).toBe(true);
+    expect(getArmedAlarmSource()).toBe('notification');
+
+    await cancelPendingAlarms(driver);
+    expect(cancelCount()).toBe(1);
+    expect(isAlarmSessionArmed()).toBe(false);
+    expect(getArmedAlarmSource()).toBeNull();
   });
 });
