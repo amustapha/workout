@@ -1,3 +1,12 @@
+import {
+  isValidLocalDate,
+  parseSafetyDecision,
+  parseScheduledOccurrence,
+  parseSessionResult,
+  parseUserProfile,
+  parseValidList,
+  parseWeekPlan,
+} from '../domain/guards';
 import type {
   SafetyDecision,
   ScheduledOccurrence,
@@ -51,6 +60,35 @@ export interface WeeklyResultSummary {
   painFlagCount: number;
 }
 
+function isFiniteNonNegative(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+export function parseWeeklyResultSummary(value: unknown): WeeklyResultSummary | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.weekStartDate !== 'string' || !isValidLocalDate(record.weekStartDate)) return null;
+  if (
+    !isFiniteNonNegative(record.sessions) ||
+    !isFiniteNonNegative(record.elapsedSec) ||
+    !isFiniteNonNegative(record.activeModerateSec) ||
+    !isFiniteNonNegative(record.activeVigorousSec) ||
+    !isFiniteNonNegative(record.completionPctSum) ||
+    !isFiniteNonNegative(record.painFlagCount)
+  ) {
+    return null;
+  }
+  return {
+    weekStartDate: record.weekStartDate,
+    sessions: record.sessions,
+    elapsedSec: record.elapsedSec,
+    activeModerateSec: record.activeModerateSec,
+    activeVigorousSec: record.activeVigorousSec,
+    completionPctSum: record.completionPctSum,
+    painFlagCount: record.painFlagCount,
+  };
+}
+
 export interface AsyncStorageRepositoryOptions {
   backend: StorageBackend;
   keyPrefix?: string;
@@ -99,14 +137,25 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
     return `${this.prefix}${name}`;
   }
 
-  private async readJson<T>(name: string): Promise<T | null> {
+  private async readRawJson(name: string): Promise<unknown> {
     const raw = await this.backend.getItem(this.key(name));
     if (raw === null) return null;
     try {
-      return JSON.parse(raw) as T;
+      return JSON.parse(raw) as unknown;
     } catch {
       return null;
     }
+  }
+
+  private async readValidated<T>(name: string, parser: (value: unknown) => T | null): Promise<T | null> {
+    const parsed = await this.readRawJson(name);
+    if (parsed === null) return null;
+    return parser(parsed);
+  }
+
+  private async readValidatedList<T>(name: string, parser: (value: unknown) => T | null): Promise<T[]> {
+    const parsed = await this.readRawJson(name);
+    return parseValidList(parsed, parser);
   }
 
   private async writeJson(name: string, value: unknown): Promise<void> {
@@ -192,7 +241,7 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
 
   async getProfile(): Promise<UserProfile | null> {
     await this.ensureReady();
-    return this.readJson<UserProfile>('profile');
+    return this.readValidated('profile', parseUserProfile);
   }
 
   async saveProfile(profile: UserProfile): Promise<void> {
@@ -202,7 +251,7 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
 
   async getLatestSafetyDecision(): Promise<SafetyDecision | null> {
     await this.ensureReady();
-    return this.readJson<SafetyDecision>('safety:latest');
+    return this.readValidated('safety:latest', parseSafetyDecision);
   }
 
   async saveSafetyDecision(decision: SafetyDecision): Promise<void> {
@@ -214,7 +263,7 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
 
   async getWeekPlan(weekStartDate: string): Promise<WeekPlan | null> {
     await this.ensureReady();
-    return this.readJson<WeekPlan>(`weekplan:${weekStartDate}`);
+    return this.readValidated(`weekplan:${weekStartDate}`, parseWeekPlan);
   }
 
   async saveWeekPlan(plan: WeekPlan): Promise<void> {
@@ -229,9 +278,9 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
       const date = k.slice(prefix.length);
       return date >= fromLocalDate && date <= toLocalDate;
     });
-    const buckets = await Promise.all(keys.map((k) => this.readJson<ScheduledOccurrence[]>(k)));
+    const buckets = await Promise.all(keys.map((k) => this.readValidatedList(k, parseScheduledOccurrence)));
     return buckets
-      .flatMap((b) => b ?? [])
+      .flat()
       .sort((a, b) => `${a.localDate}${a.localTime ?? ''}`.localeCompare(`${b.localDate}${b.localTime ?? ''}`));
   }
 
@@ -239,7 +288,7 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
     return this.serialize(async () => {
       await this.ensureReadyLocked();
       const name = `occ:${occurrence.localDate}`;
-      const existing = (await this.readJson<ScheduledOccurrence[]>(name)) ?? [];
+      const existing = await this.readValidatedList(name, parseScheduledOccurrence);
       const next = existing.filter((o) => o.id !== occurrence.id);
       next.push(occurrence);
       await this.writeJson(name, next);
@@ -252,7 +301,7 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
     const keep = `occ:${occurrence.localDate}`;
     for (const k of await this.keysWithPrefix('occ:')) {
       if (k === keep) continue;
-      const list = (await this.readJson<ScheduledOccurrence[]>(k)) ?? [];
+      const list = await this.readValidatedList(k, parseScheduledOccurrence);
       if (!list.some((o) => o.id === occurrence.id)) continue;
       const rest = list.filter((o) => o.id !== occurrence.id);
       if (rest.length === 0) await this.backend.removeItem(this.key(k));
@@ -266,7 +315,7 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
     return this.serialize(async () => {
       await this.ensureReadyLocked();
       const name = `results:${result.completedAt.slice(0, 7)}`;
-      const chunk = (await this.readJson<SessionResult[]>(name)) ?? [];
+      const chunk = await this.readValidatedList(name, parseSessionResult);
       chunk.push(result);
       await this.writeJson(name, chunk);
       await this.pruneSessionResultsUnlocked();
@@ -279,7 +328,7 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
     const keys = (await this.keysWithPrefix('results:')).sort().reverse();
     const out: SessionResult[] = [];
     for (const k of keys) {
-      const chunk = (await this.readJson<SessionResult[]>(k)) ?? [];
+      const chunk = await this.readValidatedList(k, parseSessionResult);
       out.push(...[...chunk].sort((a, b) => b.completedAt.localeCompare(a.completedAt)));
       if (limit !== undefined && out.length >= limit) break;
     }
@@ -289,7 +338,7 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
   async listWeeklyRollups(): Promise<WeeklyResultSummary[]> {
     await this.ensureReady();
     const keys = (await this.keysWithPrefix('rollup:')).sort();
-    const all = await Promise.all(keys.map((k) => this.readJson<WeeklyResultSummary>(k)));
+    const all = await Promise.all(keys.map((k) => this.readValidated(k, parseWeeklyResultSummary)));
     return all.filter((r): r is WeeklyResultSummary => r !== null);
   }
 
@@ -306,7 +355,7 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
     const cutoffMonth = isoDay(cutoffMs).slice(0, 7);
     for (const k of await this.keysWithPrefix('results:')) {
       if (k.slice('results:'.length) > cutoffMonth) continue;
-      const chunk = (await this.readJson<SessionResult[]>(k)) ?? [];
+      const chunk = await this.readValidatedList(k, parseSessionResult);
       const old = chunk.filter((r) => Date.parse(r.completedAt) < cutoffMs);
       if (old.length === 0) continue;
       await this.rollUp(old);
@@ -325,7 +374,7 @@ export class AsyncStorageWorkoutRepository implements WorkoutRepository {
     }
     for (const [weekStartDate, items] of byWeek) {
       const name = `rollup:${weekStartDate}`;
-      const prev = await this.readJson<WeeklyResultSummary>(name);
+      const prev = await this.readValidated(name, parseWeeklyResultSummary);
       const base: WeeklyResultSummary = prev ?? {
         weekStartDate,
         sessions: 0,
