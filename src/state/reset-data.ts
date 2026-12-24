@@ -1,5 +1,4 @@
-import { cancelSnackReminders } from '../platform/notifications';
-import { cancelPendingAlarms } from '../services/notifications';
+import { cancelPendingAlarms, cancelSnackReminders } from '../services/notifications';
 import type { WorkoutRepository } from '../storage/repository';
 
 export interface ResetWorkoutDataDeps {
