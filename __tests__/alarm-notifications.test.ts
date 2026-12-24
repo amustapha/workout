@@ -44,7 +44,7 @@ describe('alarm channel', () => {
     const c = buildAlarmChannel();
     expect(c.id).toBe(ALARM_CHANNEL_ID);
     expect(c.importance).toBe('max');
-    expect(c.bypassDnd).toBe(true);
+    expect('bypassDnd' in c).toBe(false);
     expect(c.sound).toBe(true);
     expect(c.lockscreenVisibility).toBe('public');
     expect([...c.vibrationPattern]).toEqual([0, 500, 250, 500, 250, 500]);

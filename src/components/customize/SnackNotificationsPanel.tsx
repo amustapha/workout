@@ -14,6 +14,7 @@ import {
   ALARM_STORAGE_KEY,
   armAlarmSession,
   cancelPendingAlarms,
+  openNotificationSettings,
   scheduleAlarmReminder,
 } from '../../services/notifications';
 import { useTheme, useThemedStyles, type Theme } from '../../theme';
@@ -314,6 +315,22 @@ export function SnackNotificationsPanel({ profile, safety }: SnackNotificationsP
           />
         ))}
       </View>
+
+      {alarmStyle && Platform.OS === 'android' ? (
+        <View style={styles.group}>
+          <AppText variant="caption" color="textMuted" testID="alarm-android-note">
+            On Android 14+, full-screen alarms and exact timing need notification and alarm permissions. If the alarm only shows a banner, allow them in system settings.
+          </AppText>
+          <Button
+            label="Open notification settings"
+            icon="bell"
+            variant="secondary"
+            size="sm"
+            onPress={() => void openNotificationSettings()}
+            testID="alarm-open-settings-btn"
+          />
+        </View>
+      ) : null}
 
       {Platform.OS === 'web' ? (
         <AppText variant="caption" color="textMuted" testID="notifications-web-note">

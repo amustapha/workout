@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
 export const ALARM_CHANNEL_ID = 'workout-alarm';
 export const ALARM_CATEGORY_ID = 'workout-alarm-actions';
@@ -61,7 +61,6 @@ export interface AlarmChannelSpec {
   id: string;
   name: string;
   importance: 'max';
-  bypassDnd: boolean;
   vibrationPattern: readonly number[];
   sound: boolean;
   lockscreenVisibility: 'public';
@@ -86,11 +85,21 @@ export function buildAlarmChannel(): AlarmChannelSpec {
     id: ALARM_CHANNEL_ID,
     name: 'Workout alarm',
     importance: 'max',
-    bypassDnd: true,
     vibrationPattern: ALARM_VIBRATION_PATTERN,
     sound: true,
     lockscreenVisibility: 'public',
   };
+}
+
+/** Opens the OS settings page for this app (notification/alarm permissions). No-op on web. */
+export async function openNotificationSettings(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  try {
+    await Linking.openSettings();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export const ALARM_ACTIONS: readonly AlarmActionSpec[] = [
@@ -136,7 +145,6 @@ function createNativeDriver(): AlarmDriver {
         await Notifications.setNotificationChannelAsync(channel.id, {
           name: channel.name,
           importance: Notifications.AndroidImportance.MAX,
-          bypassDnd: channel.bypassDnd,
           vibrationPattern: [...channel.vibrationPattern],
           sound: 'default',
           lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,

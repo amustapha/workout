@@ -4,7 +4,7 @@
   "private": true,
   "main": "expo-router/entry",
   "engines": {
-    "node": ">=26.0.0 <27.0.0"
+    "node": ">=20"
   },
   "scripts": {
     "start": "expo start",
@@ -15,7 +15,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "build:web": "expo export --platform web"
+    "build:web": "expo export --platform web",
+    "check": "npm run typecheck && npm run lint && npm test && npm run build:web"
   },
   "dependencies": {
     "@expo-google-fonts/nunito": "^0.4.2",
@@ -45,5 +46,12 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.76.0",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "domutils": "^4.1.2",
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.19"
+    },
+    "css-what": "^8.1.0"
   }
 }
