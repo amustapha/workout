@@ -29,9 +29,9 @@ import {
 } from '../engine';
 import {
   createWorkoutRepository,
-  type AsyncStorageWorkoutRepository,
   type WorkoutRepository,
 } from '../storage';
+import { resetWorkoutData } from './reset-data';
 
 export type StoreStatus = 'loading' | 'ready' | 'error';
 
@@ -71,10 +71,6 @@ const WorkoutStoreContext = createContext<WorkoutStoreValue | null>(null);
 export interface WorkoutProviderProps {
   children: ReactNode;
   repository?: WorkoutRepository;
-}
-
-function isClearableRepo(repo: WorkoutRepository): repo is AsyncStorageWorkoutRepository {
-  return 'clearAll' in repo && typeof (repo as AsyncStorageWorkoutRepository).clearAll === 'function';
 }
 
 export function WorkoutProvider({ children, repository }: WorkoutProviderProps) {
@@ -232,11 +228,9 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
   }, [completeOnboarding, profile]);
 
   const resetAllData = useCallback(async () => {
-    const repo = repoRef.current;
-    if (isClearableRepo(repo)) {
-      await repo.clearAll();
-      await repo.migrateIfNeeded();
-    }
+    await resetWorkoutData(repoRef.current);
+    weekPlanRef.current = null;
+    lastTriageAnswersRef.current = {};
     setProfile(null);
     setSafetyDecision(null);
     setWeekPlan(null);
