@@ -146,9 +146,7 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
     const repo = repoRef.current;
     weekPlanRef.current = nextPlan;
     await repo.saveWeekPlan(nextPlan);
-    for (const occ of nextPlan.occurrences) {
-      await repo.upsertOccurrence(occ);
-    }
+    await repo.saveOccurrences(nextPlan.occurrences);
     setWeekPlan(nextPlan);
   }, []);
 
@@ -179,9 +177,7 @@ export function WorkoutProvider({ children, repository }: WorkoutProviderProps) 
       await repo.saveProfile(nextProfile);
       await repo.saveSafetyDecision(nextSafety);
       await repo.saveWeekPlan(nextPlan);
-      for (const occ of nextPlan.occurrences) {
-        await repo.upsertOccurrence(occ);
-      }
+      await repo.saveOccurrences(nextPlan.occurrences);
       profileRef.current = nextProfile;
       weekPlanRef.current = nextPlan;
       setProfile(nextProfile);

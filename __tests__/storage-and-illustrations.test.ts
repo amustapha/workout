@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MOVEMENT_VARIANTS } from '../src/data/exercises';
 import { EXPANDED_SPECS } from '../src/data/exercises-expanded';
 import {
@@ -134,6 +134,85 @@ describe('AsyncStorageWorkoutRepository', () => {
     await repo.upsertOccurrence(occ('a', '2026-12-17'));
     const moved = await repo.listOccurrences('2026-12-14', '2026-12-20');
     expect(moved.map((o) => [o.id, o.localDate])).toEqual([['b', '2026-12-16'], ['a', '2026-12-17']]);
+  });
+
+  it('saveOccurrences batches date bucket writes and removals in a single multiSet/multiRemove', async () => {
+    const backend = createMemoryStorageBackend();
+    const multiSetSpy = vi.spyOn(backend, 'multiSet');
+    const multiRemoveSpy = vi.spyOn(backend, 'multiRemove');
+    const getAllKeysSpy = vi.spyOn(backend, 'getAllKeys');
+    const repo = new AsyncStorageWorkoutRepository({ backend, now: () => NOW });
+    await repo.migrateIfNeeded();
+
+    multiSetSpy.mockClear();
+    multiRemoveSpy.mockClear();
+    getAllKeysSpy.mockClear();
+
+    await repo.saveOccurrences([
+      occ('a', '2026-12-15', '08:00'),
+      occ('b', '2026-12-16', '09:00'),
+      occ('c', '2026-12-17', '10:00'),
+      occ('d', '2026-12-15', '18:00'),
+    ]);
+
+    expect(multiSetSpy).toHaveBeenCalledTimes(1);
+    expect(multiRemoveSpy).not.toHaveBeenCalled();
+    expect(getAllKeysSpy).toHaveBeenCalledTimes(1);
+
+    // Reschedule 'b' (empties 2026-12-16) and update 'a' in place in one batch.
+    multiSetSpy.mockClear();
+    multiRemoveSpy.mockClear();
+    getAllKeysSpy.mockClear();
+
+    await repo.saveOccurrences([
+      occ('a', '2026-12-15', '07:30'),
+      occ('b', '2026-12-18', '11:00'),
+    ]);
+
+    expect(multiSetSpy).toHaveBeenCalledTimes(1);
+    expect(multiRemoveSpy).toHaveBeenCalledTimes(1);
+    expect(multiRemoveSpy).toHaveBeenCalledWith(['workout:occ:2026-12-16']);
+    expect(getAllKeysSpy).toHaveBeenCalledTimes(1);
+
+    const all = await repo.listOccurrences('2026-12-14', '2026-12-20');
+    expect(all.map((o) => [o.id, o.localDate, o.localTime])).toEqual([
+      ['a', '2026-12-15', '07:30'],
+      ['d', '2026-12-15', '18:00'],
+      ['c', '2026-12-17', '10:00'],
+      ['b', '2026-12-18', '11:00'],
+    ]);
+  });
+
+  it('gates pruneSessionResultsUnlocked to at most once per calendar day on normal appends', async () => {
+    let currentTime = new Date('2026-12-20T09:00:00Z');
+    const backend = createMemoryStorageBackend();
+    const getAllKeysSpy = vi.spyOn(backend, 'getAllKeys');
+    const repo = new AsyncStorageWorkoutRepository({ backend, now: () => currentTime });
+    await repo.migrateIfNeeded();
+
+    // Seed a result that will expire once the clock advances to 2026-12-21 (180d before 2026-12-21 is 2026-06-24).
+    await repo.appendSessionResult(result('2026-06-24T08:00:00Z'));
+
+    getAllKeysSpy.mockClear();
+    // Multiple same-day appends should NOT scan all keys to prune.
+    await repo.appendSessionResult(result('2026-12-20T10:00:00Z'));
+    await repo.appendSessionResult(result('2026-12-20T14:00:00Z'));
+    await repo.appendSessionResult(result('2026-12-20T18:00:00Z'));
+    expect(getAllKeysSpy).not.toHaveBeenCalled();
+
+    // Advancing to the next calendar day triggers exactly one prune scan.
+    currentTime = new Date('2026-12-21T09:00:00Z');
+    await repo.appendSessionResult(result('2026-12-21T09:00:00Z'));
+    expect(getAllKeysSpy).toHaveBeenCalledTimes(1);
+
+    // Subsequent append on the new day is again skipped.
+    await repo.appendSessionResult(result('2026-12-21T15:00:00Z'));
+    expect(getAllKeysSpy).toHaveBeenCalledTimes(1);
+
+    // And the now-expired 2026-06-24 result was rolled up.
+    const rollups = await repo.listWeeklyRollups();
+    expect(rollups).toHaveLength(1);
+    expect(rollups[0]?.sessions).toBe(1);
   });
 
   it('appends results newest-first and honours limit', async () => {

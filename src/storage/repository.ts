@@ -23,6 +23,7 @@ export interface WorkoutRepository {
 
   listOccurrences(fromLocalDate: string, toLocalDate: string): Promise<ScheduledOccurrence[]>;
   upsertOccurrence(occurrence: ScheduledOccurrence): Promise<void>;
+  saveOccurrences(occurrences: ScheduledOccurrence[]): Promise<void>;
 
   appendSessionResult(result: SessionResult): Promise<void>;
   listSessionResults(limit?: number): Promise<SessionResult[]>;
