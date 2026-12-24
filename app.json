@@ -35,7 +35,14 @@
     },
     "plugins": [
       "expo-router",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#4338CA"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
