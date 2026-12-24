@@ -1,4 +1,7 @@
 import { Linking, Platform } from 'react-native';
+import { computeSnackReminderSlots, toMinutes, type SnackSlotOptions } from '../platform/reminder-schedule';
+
+export * from '../platform/reminder-schedule';
 
 export const ALARM_CHANNEL_ID = 'workout-alarm';
 export const ALARM_CATEGORY_ID = 'workout-alarm-actions';
@@ -9,6 +12,30 @@ export const ALARM_VIBRATION_PATTERN: readonly number[] = [0, 500, 250, 500, 250
 export const NAG_DELAY_SEC = 2 * 60;
 export const DEFAULT_SNOOZE_MIN = 5;
 export const ALARM_STORAGE_KEY = 'workout:v1:alarm_reminders';
+
+function webNotificationApi(): typeof Notification | null {
+  if (typeof globalThis === 'undefined' || !('Notification' in globalThis)) return null;
+  return (globalThis as unknown as { Notification: typeof Notification }).Notification;
+}
+
+/** Single permission path for web (Notification API) and native (expo-notifications). */
+export async function requestNotificationPermission(): Promise<boolean> {
+  if (Platform.OS === 'web') {
+    const api = webNotificationApi();
+    if (!api) return false;
+    if (api.permission === 'granted') return true;
+    if (api.permission === 'denied') return false;
+    return (await api.requestPermission()) === 'granted';
+  }
+  try {
+    const Notifications = await import('expo-notifications');
+    const current = await Notifications.getPermissionsAsync();
+    if (current.granted) return true;
+    return (await Notifications.requestPermissionsAsync()).granted;
+  } catch {
+    return false;
+  }
+}
 
 export type AlarmTriggerSource = 'notification' | 'test';
 
@@ -133,12 +160,7 @@ export function buildAlarmRequest(identifier: string, delaySec: number, nag: boo
 
 function createNativeDriver(): AlarmDriver {
   return {
-    ensurePermission: async () => {
-      const Notifications = await import('expo-notifications');
-      const current = await Notifications.getPermissionsAsync();
-      if (current.granted) return true;
-      return (await Notifications.requestPermissionsAsync()).granted;
-    },
+    ensurePermission: requestNotificationPermission,
     setupChannelAndCategory: async (channel, actions) => {
       const Notifications = await import('expo-notifications');
       if (Platform.OS === 'android') {
@@ -258,4 +280,92 @@ export async function cancelPendingAlarms(driver: AlarmDriver = createAlarmDrive
 export function isAlarmData(data: unknown): boolean {
   if (typeof data !== 'object' || data === null) return false;
   return (data as { kind?: unknown }).kind === ALARM_KIND;
+}
+
+// ---- Snack reminders ----
+
+export interface ReminderContent {
+  title: string;
+  body: string;
+}
+
+const DEFAULT_CONTENT: ReminderContent = {
+  title: 'Movement snack',
+  body: 'A 5-minute break is ready when you are.',
+};
+
+let webTimers: ReturnType<typeof setTimeout>[] = [];
+let scheduleGeneration = 0;
+
+export async function cancelSnackReminders(): Promise<void> {
+  scheduleGeneration += 1;
+  webTimers.forEach(clearTimeout);
+  webTimers = [];
+  if (Platform.OS === 'web') return;
+  try {
+    const Notifications = await import('expo-notifications');
+    await Notifications.cancelAllScheduledNotificationsAsync();
+  } catch {
+    // Notifications unavailable; nothing to cancel.
+  }
+}
+
+function msUntilNext(hhmm: string, now: Date): number {
+  const target = new Date(now);
+  const minutes = toMinutes(hhmm);
+  target.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
+  if (target.getTime() <= now.getTime()) target.setDate(target.getDate() + 1);
+  return target.getTime() - now.getTime();
+}
+
+/**
+ * Schedules daily snack reminders (quiet hours / bedtime already filtered out).
+ * Native: repeating local notifications. Web: best-effort in-session timers using the Web Notification API.
+ * Returns the local 'HH:MM' slots actually scheduled.
+ */
+export async function scheduleSnackReminders(
+  options: SnackSlotOptions,
+  content: ReminderContent = DEFAULT_CONTENT,
+): Promise<string[]> {
+  await cancelSnackReminders();
+  const generation = scheduleGeneration;
+  const slots = computeSnackReminderSlots(options);
+  if (slots.length === 0 || !(await requestNotificationPermission())) return [];
+  if (generation !== scheduleGeneration) return [];
+
+  if (Platform.OS === 'web') {
+    const api = webNotificationApi();
+    if (!api) return [];
+    const now = new Date();
+    webTimers = slots.map((slot) =>
+      setTimeout(() => {
+        try {
+          new api(content.title, { body: content.body });
+        } catch {
+          // Some browsers (e.g. mobile Chrome) forbid the constructor; skip silently.
+        }
+      }, Math.min(msUntilNext(slot, now), 2_147_000_000)),
+    );
+    return slots;
+  }
+
+  try {
+    const Notifications = await import('expo-notifications');
+    await Promise.all(
+      slots.map((slot) => {
+        const minutes = toMinutes(slot);
+        return Notifications.scheduleNotificationAsync({
+          content,
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DAILY,
+            hour: Math.floor(minutes / 60),
+            minute: minutes % 60,
+          },
+        });
+      }),
+    );
+    return slots;
+  } catch {
+    return [];
+  }
 }

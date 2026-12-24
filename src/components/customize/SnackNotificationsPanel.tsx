@@ -4,18 +4,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import type { SafetyDecision, UserProfile } from '../../domain/types';
 import {
-  cancelSnackReminders,
-  isSuppressedByBedtime,
-  isWithinQuietHours,
-  scheduleSnackReminders,
-  type QuietHours,
-} from '../../platform/notifications';
-import {
   ALARM_STORAGE_KEY,
   armAlarmSession,
   cancelPendingAlarms,
+  cancelSnackReminders,
+  isSuppressedByBedtime,
+  isWithinQuietHours,
   openNotificationSettings,
   scheduleAlarmReminder,
+  scheduleSnackReminders,
+  type QuietHours,
 } from '../../services/notifications';
 import { useTheme, useThemedStyles, type Theme } from '../../theme';
 import { AppText, Banner, Button, Card, Chip, Icon, Pill, Toggle, ToggleRow } from '../ui';
